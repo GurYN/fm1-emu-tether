@@ -46,6 +46,10 @@ struct Ui {
     map_rev: u64,
     map_profile: Option<Profile>,
     map_labels: u32,
+    /// the firmware browser: open, what is searched, the firmware chosen (its id)
+    browse: bool,
+    find: String,
+    chosen: Option<String>,
 }
 
 impl Default for Ui {
@@ -75,6 +79,9 @@ impl Default for Ui {
             map_rev: 0,
             map_profile: None,
             map_labels: 0,
+            browse: false,
+            find: String::new(),
+            chosen: None,
         }
     }
 }
@@ -125,6 +132,11 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
                 if bar.add_enabled(idle, egui::Button::new("Load firmware / save…"))
                     .on_hover_text("Open a .fwsc firmware package or a shared .fm1save setup").clicked() {
                     ui.picking = Some((FileAction::Load, pick(FileAction::Load, &name)));
+                }
+                if bar.selectable_label(ui.browse, "Browse firmwares…")
+                    .on_hover_text("The community firmwares that run here: choose one, and it is fetched and loaded").clicked() {
+                    ui.browse = !ui.browse;
+                    if ui.browse { crate::catalog::open(false); }
                 }
                 let has_firmware = !params.firmware.lock().unwrap().pkg.is_empty();
                 if bar.add_enabled(idle && has_firmware, egui::Button::new("Export save…"))
@@ -278,6 +290,7 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
         });
 
 
+        if ui.browse { browser(ctx, ui, &params, &link); }
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::from_rgb(0x18, 0x19, 0x1b))).show(ctx, |c| {
             let avail = c.available_rect_before_wrap();
             let k = (avail.width() / w as f32).min(avail.height() / h as f32);
@@ -526,6 +539,114 @@ mod win_owner {
     }
 }
 
+/// A firmware package or a shared save, from its file to the machine. Blocks until the machine has booted it.
+fn load_file(path: &std::path::Path, params: &Fm1Params, link: &Link) -> Result<String, String> {
+    let current = params.firmware.lock().unwrap().clone();
+    let data = crate::savefile::read_with_firmware(path, Some(&current))?;
+    let firmware = data.firmware.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    link.cmds.send(Cmd::Load { firmware: data.firmware, sectors: data.sectors, reply: tx })
+        .map_err(|_| "the machine stopped".to_owned())?;
+    rx.recv().map_err(|_| "the machine stopped while loading".to_owned())??;
+    Ok(format!("Loaded {}", firmware.name))
+}
+
+/// A firmware of the browser's list: its package fetched if it is not here yet, then loaded as a file is.
+fn hub_job(entry: crate::catalog::Entry, params: Arc<Fm1Params>, link: Arc<Link>) -> Job {
+    let job: Job = Default::default();
+    let result = job.clone();
+    std::thread::spawn(move || {
+        let run = || load_file(&crate::catalog::fetch(&entry)?, &params, &link);
+        *result.lock().unwrap() = Some(run().map_err(|e| format!("{}: {e}", entry.name)));
+    });
+    job
+}
+
+/// The firmware browser: the list (crate::catalog) with a search, the chosen firmware's card, and Load.
+fn browser(ctx: &egui::Context, ui: &mut Ui, params: &Arc<Fm1Params>, link: &Arc<Link>) {
+    use crate::catalog;
+    let (list, status, busy) = {
+        let s = catalog::state().lock().unwrap();
+        (s.list.clone(), s.status.clone(), s.busy)
+    };
+    let idle = ui.picking.is_none() && ui.job.is_none();
+    let clock = params.clock.value().mhz();
+    let mut open = true;
+    let mut load: Option<catalog::Entry> = None;
+    egui::Window::new("Firmwares").open(&mut open).collapsible(false)
+        .default_size([560.0, 420.0]).min_width(420.0).min_height(260.0).show(ctx, |w| {
+        w.horizontal(|w| {
+            w.label("Search");
+            w.add(egui::TextEdit::singleline(&mut ui.find).hint_text("name, author, word").desired_width(220.0));
+            if w.add_enabled(!busy, egui::Button::new("Refresh")).on_hover_text("Read the list again from the network").clicked() {
+                catalog::open(true);
+            }
+            if busy { w.spinner(); }
+        });
+        w.separator();
+        let found: Vec<&catalog::Entry> = list.iter().filter(|e| catalog::finds(e, &ui.find)).collect();
+        // the foot first, so the list takes what is left
+        egui::TopBottomPanel::bottom("fw-foot").show_inside(w, |w| {
+            w.horizontal_wrapped(|w| {
+                w.small(if ui.find.trim().is_empty() { status.clone() } else { format!("{} of {}", found.len(), list.len()) });
+                w.small("·");
+                w.hyperlink_to(egui::RichText::new(catalog::CREDIT).small(), catalog::CREDIT_URL);
+                w.small("· each firmware is its maker's work, under its own licence");
+            });
+        });
+        let chosen = ui.chosen.as_ref().and_then(|id| list.iter().find(|e| &e.id == id));
+        if let Some(e) = chosen {
+            egui::TopBottomPanel::bottom("fw-card").resizable(false).show_inside(w, |w| {
+                w.add_space(4.0);
+                w.horizontal_wrapped(|w| {
+                    w.label(egui::RichText::new(&e.name).strong().size(15.0));
+                    w.label(&e.version);
+                    w.label(format!("by {}", if e.author.is_empty() { "?" } else { &e.author }));
+                    w.label(format!("· {}", if e.license.is_empty() { "see the repository" } else { &e.license }));
+                });
+                egui::ScrollArea::vertical().id_salt("fw-about").max_height(90.0).show(w, |w| w.label(&e.about));
+                if let Some(mhz) = e.min_mhz.filter(|&mhz| u64::from(mhz) > clock) {
+                    w.colored_label(egui::Color32::from_rgb(0xE0, 0xA0, 0x40),
+                        format!("Seen to run from {mhz} MHz up: the CPU clock is {clock} MHz"));
+                }
+                w.horizontal(|w| {
+                    let here = catalog::local(e).is_some();
+                    if w.add_enabled(idle, egui::Button::new(if here { "Load" } else { "Fetch and load" }))
+                        .on_hover_text("Replaces the firmware running in this instance; its package is kept in your Music folder's fm1-emu/firmwares").clicked() {
+                        load = Some(e.clone());
+                    }
+                    if let Some(repo) = &e.repo {
+                        w.hyperlink_to("Its repository", repo).on_hover_text(repo);
+                    }
+                });
+                w.add_space(2.0);
+            });
+        }
+        egui::CentralPanel::default().show_inside(w, |w| {
+            if list.is_empty() {
+                w.label(if busy { "Reading the list…".to_owned() } else { status.clone() });
+                return;
+            }
+            let row = w.text_style_height(&egui::TextStyle::Body) + 4.0;
+            egui::ScrollArea::vertical().id_salt("fw-list").auto_shrink([false, false]).show_rows(w, row, found.len(), |w, rows| {
+                for e in &found[rows] {
+                    let on = ui.chosen.as_deref() == Some(e.id.as_str());
+                    let text = format!("{}   {}   — {}", e.name, e.version, e.author);
+                    let r = w.selectable_label(on, text);
+                    if r.clicked() { ui.chosen = Some(e.id.clone()); }
+                    if r.double_clicked() && idle { load = Some((*e).clone()); }
+                }
+            });
+        });
+    });
+    if !open { ui.browse = false; }
+    if let Some(e) = load {
+        ui.msg_until = None;
+        ui.msg = format!("Loading {}…", e.name);
+        ui.job = Some(hub_job(e, params.clone(), link.clone()));
+    }
+}
+
 // File I/O, hashing and serialization never run in the audio callback or window frame.
 // The machine acknowledges imports only after a validated boot has replaced the old setup.
 fn file_job(action: FileAction, mut path: std::path::PathBuf, params: Arc<Fm1Params>, link: Arc<Link>) -> Job {
@@ -535,16 +656,7 @@ fn file_job(action: FileAction, mut path: std::path::PathBuf, params: Arc<Fm1Par
         if matches!(action, FileAction::Export) && path.extension().is_none() { path.set_extension("fm1save"); }
         let run = || -> Result<String, String> {
             match action {
-                FileAction::Load => {
-                    let current = params.firmware.lock().unwrap().clone();
-                    let data = crate::savefile::read_with_firmware(&path, Some(&current))?;
-                    let firmware = data.firmware.clone();
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    link.cmds.send(Cmd::Load { firmware: data.firmware, sectors: data.sectors, reply: tx })
-                        .map_err(|_| "the machine stopped".to_owned())?;
-                    rx.recv().map_err(|_| "the machine stopped while loading".to_owned())??;
-                    Ok(format!("Loaded {}", firmware.name))
-                }
+                FileAction::Load => load_file(&path, &params, &link),
                 FileAction::Export => {
                     let firmware = params.firmware.lock().unwrap().clone();
                     if firmware.pkg.is_empty() { return Err("load a firmware first".into()); }

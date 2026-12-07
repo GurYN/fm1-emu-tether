@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{mpsc, Arc, Mutex};
 
 mod editor;
+mod catalog;
 mod tether;
 pub mod engine;
 pub mod savefile;
