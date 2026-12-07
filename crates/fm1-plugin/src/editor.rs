@@ -677,9 +677,19 @@ fn browser(ctx: &egui::Context, ui: &mut Ui, params: &Arc<Fm1Params>, link: &Arc
             area.show_rows(w, row, found.len(), |w, rows| {
                 for e in &found[rows] {
                     let on = ui.chosen.as_deref() == Some(e.id.as_str());
-                    // (a dot: its package is here, it loads with no network)
-                    let text = format!("{} {}   {}   — {}", if catalog::local(e).is_some() { "●" } else { "○" }, e.name, e.version, e.author);
-                    let r = w.selectable_label(on, text);
+                    // (a dot, drawn: the window's font has no sign for it. Full: its package is here, it loads
+                    // with no network)
+                    let here = catalog::local(e).is_some();
+                    let r = w.horizontal(|w| {
+                        let (dot, _) = w.allocate_exact_size(egui::vec2(10.0, row), egui::Sense::hover());
+                        let ink = w.visuals().weak_text_color();
+                        if here {
+                            w.painter().circle_filled(dot.center(), 3.5, w.visuals().strong_text_color());
+                        } else {
+                            w.painter().circle_stroke(dot.center(), 3.0, egui::Stroke::new(1.0, ink));
+                        }
+                        w.selectable_label(on, format!("{}   {}   — {}", e.name, e.version, e.author))
+                    }).inner;
                     if r.clicked() { ui.chosen = Some(e.id.clone()); }
                     if r.double_clicked() && idle { load = Some((*e).clone()); }
                 }
