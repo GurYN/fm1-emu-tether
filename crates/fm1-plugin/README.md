@@ -187,6 +187,11 @@ firmware of the selected track.
   second, so a recorded take holds little more than the notes.
 - **MASTER** acts by pickup: after a track change the pot does nothing until it reaches the
   level that instance had. The level is kept with the project.
+- **The firmware browser on the FM-1**: press OCT− and HOME together. SELECT turns through the
+  list (OCT− and OCT+ a page), KNOB 1 changes the kind, PLAY fetches and loads the firmware, HOME
+  goes back. The keys still play the firmware that runs. An instance with no firmware shows the
+  browser as soon as its track is selected. (A press of OCT− or HOME alone reaches the firmware
+  0.12 s late: it waits for the other.)
 - In Logic Pro, leave input monitoring off on the tracks that are not selected.
 - The bridge logs to `fm1-tether.log` in the process's temporary folder.
 

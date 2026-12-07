@@ -264,6 +264,8 @@ pub struct Shared {
     pub view: Mutex<View>,
     /// TETHER: the FM-1's MASTER pot and this instance's level (tether.rs)
     pub tether: crate::tether::Pot,
+    /// TETHER: the firmware browser on the FM-1's screen (menu.rs)
+    pub menu: crate::menu::Menu,
     pub quit: AtomicBool,
 }
 
@@ -449,7 +451,8 @@ pub fn run(
         }
     };
     while !shared.quit.load(Ordering::Relaxed) {
-        while let Ok(c) = cmds.try_recv() {
+        // (the FM-1's browser asks for a load as the window does)
+        while let Some(c) = shared.menu.take_load().or_else(|| cmds.try_recv().ok()) {
             let (c, prepared, loaded) = match c {
                 Cmd::Load { firmware, sectors, reply } => {
                     let sectors: Sectors = sectors.iter().map(|s| (s.at, s.data.to_vec())).collect();
@@ -596,6 +599,16 @@ pub fn run(
                 let _ = out.push([0.0, 0.0]);
                 made += 1;
             }
+            // TETHER: no machine hears the panel, but the instance still learns it has the FM-1, and the FM-1's
+            // browser works: with no firmware it is the page shown, to choose one from
+            for e in due.iter().filter(|e| e.frame <= made) {
+                crate::tether::claim(&shared, &params, &e.bytes[..e.len as usize]);
+                let _ = shared.menu.feed(&e.bytes[..e.len as usize], crate::tether::has(&shared));
+            }
+            let _ = shared.menu.tick();
+            if m.is_none() && crate::tether::has(&shared) {
+                shared.menu.show();
+            }
             due.retain(|e| e.frame > made);
             // a machine that halted: the window is told, with the screen it stopped at, and what it
             // wrote to its flash before goes to the project (nothing changes after: the first look saves it)
@@ -642,7 +655,17 @@ pub fn run(
             while due.front().is_some_and(|e| e.frame <= made) {
                 let e = due.pop_front().unwrap();
                 crate::tether::claim(&shared, &params, &e.bytes[..e.len as usize]);
-                ctl.feed(&e.bytes[..e.len as usize], mm, &params);
+                // TETHER: the FM-1's browser takes what is its own, and holds a press of its chord a moment
+                let fed = shared.menu.feed(&e.bytes[..e.len as usize], crate::tether::has(&shared));
+                if let Some(first) = fed.first {
+                    ctl.feed(&first, mm, &params);
+                }
+                if fed.pass {
+                    ctl.feed(&e.bytes[..e.len as usize], mm, &params);
+                }
+            }
+            if let Some(waited) = shared.menu.tick() {
+                ctl.feed(&waited, mm, &params);
             }
             let t0 = Instant::now();
             halt(mm.run(20_000));

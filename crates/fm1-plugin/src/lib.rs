@@ -16,6 +16,7 @@ use std::sync::{mpsc, Arc, Mutex};
 
 mod editor;
 mod catalog;
+mod menu;
 mod tether;
 pub mod engine;
 pub mod savefile;
@@ -274,6 +275,7 @@ impl Fm1 {
                 late: 0,
             }),
             tether: Default::default(),
+            menu: Default::default(),
             quit: Default::default(),
         });
         let (tx, rx) = mpsc::channel();

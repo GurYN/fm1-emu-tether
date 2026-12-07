@@ -131,6 +131,11 @@ pub fn claim(shared: &Arc<Shared>, params: &crate::Fm1Params, bytes: &[u8]) {
     }
 }
 
+/// Whether this instance has the FM-1 now.
+pub fn has(shared: &Arc<Shared>) -> bool {
+    owner().is_some_and(|o| Arc::ptr_eq(&o, shared))
+}
+
 fn owner() -> Option<Arc<Shared>> {
     let o = OWNER.lock().unwrap();
     let (w, at) = o.as_ref()?;
@@ -357,10 +362,14 @@ fn bridge() {
                 }
             }
             Some(sh) => {
-                let leds = {
-                    let v = sh.view.lock().unwrap();
-                    lcd.copy_from_slice(&v.lcd);
-                    lights(&v.leds, v.play_green)
+                // (the firmware browser's page while it is open, the firmware's screen else)
+                let leds = match sh.menu.draw(&mut lcd) {
+                    Some(l) => lights(&l, 0.0),
+                    None => {
+                        let v = sh.view.lock().unwrap();
+                        lcd.copy_from_slice(&v.lcd);
+                        lights(&v.leds, v.play_green)
+                    }
                 };
                 let who = Arc::as_ptr(&sh) as usize;
                 if who != focus {
