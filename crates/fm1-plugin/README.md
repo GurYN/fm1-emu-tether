@@ -161,6 +161,37 @@ Locally, `SIGN_IDENTITY="Developer ID Application: …" tools/build_plugin.sh` t
 - **Lead** is how far ahead of the host the firmware runs beyond one host block, 23, 12 or
   6 ms. See "Latency" below.
 
+## A real FM-1 as the panel (TETHER)
+
+Work in progress, macOS only so far. An FM-1 running the
+[TETHER Terminal](https://github.com/GurYN/fm1-tether) firmware becomes the panel, the screen and
+the lights of the plugin: one FM-1 on the desk, one firmware per track, and the hardware shows the
+firmware of the selected track.
+
+- Flash the Terminal to the FM-1, copy its `profiles/tether-terminal.json` to
+  `~/Library/Application Support/fm1-emu/controllers/`, and choose the controller profile
+  **TETHER Terminal** in each instance.
+- **The panel** comes through the host as MIDI on channel 16, so the instance on the selected
+  track gets it.
+- **The screen and the lights** go straight from the plugin to the FM-1: the plugin opens the
+  FM-1's MIDI port itself (or its serial port, where the host's sandbox allows it). One bridge
+  thread serves all the instances of a process.
+- **Which instance has the FM-1** is settled by a numbered heartbeat: the plugin pings the FM-1,
+  the FM-1 answers through the host, and only the instance on the selected track hears the
+  answer. While the host plays, the ping goes out only when the panel is touched, at most once a
+  second, so a recorded take holds little more than the notes.
+- **MASTER** acts by pickup: after a track change the pot does nothing until it reaches the
+  level that instance had. The level is kept with the project.
+- In Logic Pro, leave input monitoring off on the tracks that are not selected.
+- The bridge logs to `fm1-tether.log` in the process's temporary folder.
+
+To build this branch, keep a checkout of fm1-tether beside fm1-emu: the plugin takes its
+`tether-host` crate from there.
+
+`tools/build_plugin.sh` also builds **FM-1.app**, the plugin as a standalone application
+(clap-wrapper's), and installs it in `~/Applications`. It needs Xcode, not only the command line
+tools.
+
 ## How it runs
 
 The firmware makes its audio in DMA halves, and how long a half takes to emulate varies. So the
