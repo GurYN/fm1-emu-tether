@@ -59,6 +59,11 @@ struct Inner {
     job: Option<mpsc::Receiver<Result<SaveData, String>>>,
     load: Option<SaveData>,
     reply: Option<mpsc::Receiver<Result<(), String>>>,
+    /// the running firmware's name, to start the list at once the list is here (the first time it opens)
+    seek: Option<String>,
+    sought: bool,
+    /// the clock (MHz) the firmware being loaded was seen to need
+    needs: u32,
 }
 
 impl Inner {
@@ -68,8 +73,20 @@ impl Inner {
         (0..list.len()).filter(|&i| kind.is_none_or(|k| list[i].kind.contains(k))).collect()
     }
 
+    /// Start at the firmware that runs, once (the kind: every kind, so it is in the list shown).
+    fn settle(&mut self, list: &[Entry]) {
+        if list.is_empty() {
+            return;
+        }
+        if let Some(i) = self.seek.take().and_then(|name| catalog::running(list, &name)) {
+            self.kind = 0;
+            self.at = i;
+        }
+    }
+
     fn button(&mut self, b: u8) {
         let list = catalog::state().lock().unwrap().list.clone();
+        self.settle(&list);
         let n = self.found(&list).len();
         match b {
             B_HOME => self.open = false,
@@ -77,7 +94,8 @@ impl Inner {
             B_OCT_UP => self.at = (self.at + ROWS).min(n.saturating_sub(1)),
             B_PLAY if self.job.is_none() && self.load.is_none() && self.reply.is_none() => {
                 let Some(e) = self.found(&list).get(self.at).map(|&i| list[i].clone()) else { return };
-                self.msg = if catalog::local(&e).is_some() { "LOADING" } else { "FETCHING" }.into();
+                self.msg = format!("{} {}...", if catalog::local(&e).is_some() { "Loading" } else { "Fetching" }, e.name);
+                self.needs = e.min_mhz.unwrap_or(0);
                 let (tx, rx) = mpsc::channel();
                 self.job = Some(rx);
                 std::thread::spawn(move || {
@@ -90,6 +108,7 @@ impl Inner {
 
     fn encoder(&mut self, e: u8, clicks: i32) {
         let list = catalog::state().lock().unwrap().list.clone();
+        self.settle(&list);
         if e == E_KNOB1 {
             let n = catalog::kinds(&list).len() as i32 + 1;
             self.kind = (self.kind as i32 + clicks.signum()).rem_euclid(n) as usize;
@@ -116,7 +135,7 @@ impl Menu {
     }
 
     /// A message from the host's MIDI. `owner`: this instance has the FM-1 (the chord opens the browser there only).
-    pub fn feed(&self, bytes: &[u8], owner: bool) -> Fed {
+    pub fn feed(&self, bytes: &[u8], owner: bool, params: &crate::Fm1Params) -> Fed {
         let pass = Fed { first: None, pass: true };
         let [st, d1, d2] = *bytes else { return pass };
         if st & 0x0F != PANEL_CH {
@@ -139,6 +158,9 @@ impl Menu {
                         s.swallow |= 1 << b | 1 << (h[1] - NOTE_BTN0);
                         s.open = true;
                         s.msg.clear();
+                        if !std::mem::replace(&mut s.sought, true) {
+                            s.seek = Some(params.firmware.lock().unwrap().name.clone());
+                        }
                         catalog::open(false);
                         Fed::default()
                     }
@@ -178,7 +200,7 @@ impl Menu {
     }
 
     /// The load the browser asks the machine for, once its package is here, as the window's would.
-    pub fn take_load(&self) -> Option<Cmd> {
+    pub fn take_load(&self, params: &crate::Fm1Params) -> Option<Cmd> {
         let mut s = self.0.lock().unwrap();
         if let Some(r) = s.job.as_ref().and_then(|j| j.try_recv().ok()) {
             s.job = None;
@@ -190,7 +212,11 @@ impl Menu {
         if let Some(r) = s.reply.as_ref().and_then(|j| j.try_recv().ok()) {
             s.reply = None;
             match r {
-                Ok(()) => s.open = false,
+                Ok(()) => {
+                    s.open = false;
+                    // (the window raises the CPU clock to what the firmware was seen to need)
+                    params.want_mhz.store(s.needs, std::sync::atomic::Ordering::Relaxed);
+                }
                 Err(e) => s.msg = e,
             }
         }
@@ -202,16 +228,17 @@ impl Menu {
 
     /// The browser's page as the FM-1's screen (240 x 240, RGB565) and its lights; none while it is closed.
     pub fn draw(&self, fb: &mut [u16]) -> Option<[f32; 41]> {
-        let (kind_at, at, msg) = {
-            let s = self.0.lock().unwrap();
-            if !s.open {
-                return None;
-            }
-            (s.kind, s.at, s.msg.clone())
-        };
         let (list, status, busy) = {
             let c = catalog::state().lock().unwrap();
             (c.list.clone(), c.status.clone(), c.busy)
+        };
+        let (kind_at, at, msg) = {
+            let mut s = self.0.lock().unwrap();
+            if !s.open {
+                return None;
+            }
+            s.settle(&list);
+            (s.kind, s.at, s.msg.clone())
         };
         const INK: u16 = 0xFFFF;
         const DIM: u16 = 0x8C71;
@@ -222,15 +249,15 @@ impl Menu {
         let kind = kind_at.checked_sub(1).and_then(|k| kinds.get(k));
         let found: Vec<&Entry> = list.iter().filter(|e| kind.is_none_or(|k| e.kind.contains(k))).collect();
         let at = at.min(found.len().saturating_sub(1));
-        text(fb, 4, 4, "FIRMWARES", 2, INK);
+        text(fb, 4, 4, "Firmwares", 2, INK);
         let count = if found.is_empty() { String::new() } else { format!("{}/{}", at + 1, found.len()) };
         text(fb, 236 - 6 * count.len() as i32, 8, &count, 1, DIM);
         if !kinds.is_empty() {
-            text(fb, 4, 24, &format!("< {} >", kind.map_or("EVERY KIND", |k| k.as_str())), 1, WARM);
+            text(fb, 4, 24, &format!("< {} >", kind.map_or("every kind", |k| k.as_str())), 1, WARM);
         }
         rect(fb, 0, 36, 240, 1, DIM);
         if found.is_empty() {
-            let why = if busy || list.is_empty() && status.is_empty() { "READING THE LIST" } else if list.is_empty() { "NO LIST: NO NETWORK" } else { "NONE OF THIS KIND" };
+            let why = if busy || list.is_empty() && status.is_empty() { "Reading the list..." } else if list.is_empty() { "No list: no network?" } else { "None of this kind" };
             text(fb, 4, 100, why, 1, DIM);
         }
         let top = at.saturating_sub(ROWS / 2).min(found.len().saturating_sub(ROWS));
@@ -244,11 +271,11 @@ impl Menu {
         rect(fb, 0, 188, 240, 1, DIM);
         if let Some(e) = found.get(at) {
             let here = if catalog::local(e).is_some() { " *" } else { "" };
-            text(fb, 4, 194, &format!("{} BY {}{here}", e.version, e.author).chars().take(39).collect::<String>(), 1, INK);
+            text(fb, 4, 194, &format!("{} by {}{here}", e.version, e.author).chars().take(39).collect::<String>(), 1, INK);
         }
         if msg.is_empty() {
-            text(fb, 4, 210, "SELECT: LIST   KNOB1: KIND", 1, DIM);
-            text(fb, 4, 224, "PLAY: LOAD     HOME: BACK", 1, DIM);
+            text(fb, 4, 210, "SELECT: list   KNOB 1: kind", 1, DIM);
+            text(fb, 4, 224, "PLAY: load     HOME: back", 1, DIM);
         } else {
             for (i, line) in msg.chars().take(78).collect::<Vec<_>>().chunks(39).enumerate() {
                 text(fb, 4, 210 + 14 * i as i32, &line.iter().collect::<String>(), 1, WARM);
@@ -271,10 +298,22 @@ fn rect(fb: &mut [u16], x: i32, y: i32, w: i32, h: i32, c: u16) {
     }
 }
 
-/// Text from (x, y), the panel's 5x7 letters (capitals), `scale` pixels a dot.
+/// A letter the panel's font has for one it does not: accents off, the typographic signs as the plain ones.
+fn plain(c: char) -> char {
+    match c {
+        'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => 'a', 'ç' => 'c', 'è' | 'é' | 'ê' | 'ë' => 'e', 'ì' | 'í' | 'î' | 'ï' => 'i',
+        'ñ' => 'n', 'ò' | 'ó' | 'ô' | 'ö' | 'õ' | 'ø' => 'o', 'ù' | 'ú' | 'û' | 'ü' => 'u', 'ý' | 'ÿ' => 'y',
+        'À' | 'Á' | 'Â' | 'Ä' | 'Å' => 'A', 'Ç' => 'C', 'È' | 'É' | 'Ê' | 'Ë' => 'E', 'Ì' | 'Í' | 'Î' | 'Ï' => 'I',
+        'Ñ' => 'N', 'Ò' | 'Ó' | 'Ô' | 'Ö' | 'Ø' => 'O', 'Ù' | 'Ú' | 'Û' | 'Ü' => 'U',
+        '–' | '—' | '−' => '-', '’' | '‘' => '\'', '…' => '.',
+        c => c,
+    }
+}
+
+/// Text from (x, y), the panel's 5x7 letters, `scale` pixels a dot.
 fn text(fb: &mut [u16], x: i32, y: i32, s: &str, scale: i32, c: u16) {
     for (i, ch) in s.chars().enumerate() {
-        for (gx, col) in crate::panel::glyph(ch.to_ascii_uppercase()).iter().enumerate() {
+        for (gx, col) in crate::panel::glyph(plain(ch)).iter().enumerate() {
             for gy in 0..7 {
                 if col >> gy & 1 != 0 {
                     rect(fb, x + (i as i32 * 6 + gx as i32) * scale, y + gy * scale, scale, scale, c);
@@ -297,50 +336,50 @@ mod tests {
 
     #[test]
     fn the_chord_opens_it_and_the_firmware_sees_neither_press() {
-        let m = Menu::default();
-        assert_eq!(m.feed(&[ON, DOWN, 127], true), EATEN);
-        assert_eq!(m.feed(&[ON, HOME, 127], true), EATEN);
+        let (m, p) = (Menu::default(), crate::Fm1Params::default());
+        assert_eq!(m.feed(&[ON, DOWN, 127], true, &p), EATEN);
+        assert_eq!(m.feed(&[ON, HOME, 127], true, &p), EATEN);
         assert!(m.is_open() && m.tick().is_none());
-        assert_eq!(m.feed(&[OFF, DOWN, 0], true), EATEN);
-        assert_eq!(m.feed(&[OFF, HOME, 0], true), EATEN);
+        assert_eq!(m.feed(&[OFF, DOWN, 0], true, &p), EATEN);
+        assert_eq!(m.feed(&[OFF, HOME, 0], true, &p), EATEN);
         // open: the encoders and the buttons are its own, the keys the firmware's
-        assert_eq!(m.feed(&[0xB0 | PANEL_CH, CC_ENC0, 1], true), EATEN);
-        assert_eq!(m.feed(&[ON, 60, 100], true), PASS);
-        assert_eq!(m.feed(&[ON, HOME, 127], true), EATEN);
+        assert_eq!(m.feed(&[0xB0 | PANEL_CH, CC_ENC0, 1], true, &p), EATEN);
+        assert_eq!(m.feed(&[ON, 60, 100], true, &p), PASS);
+        assert_eq!(m.feed(&[ON, HOME, 127], true, &p), EATEN);
         assert!(!m.is_open());
-        assert_eq!(m.feed(&[OFF, HOME, 0], true), EATEN);
-        assert_eq!(m.feed(&[0xB0 | PANEL_CH, CC_ENC0, 1], true), PASS);
+        assert_eq!(m.feed(&[OFF, HOME, 0], true, &p), EATEN);
+        assert_eq!(m.feed(&[0xB0 | PANEL_CH, CC_ENC0, 1], true, &p), PASS);
     }
 
     #[test]
     fn one_of_the_two_alone_reaches_the_firmware_late_and_in_order() {
-        let m = Menu::default();
+        let (m, p) = (Menu::default(), crate::Fm1Params::default());
         // a short tap: the press with its release
-        assert_eq!(m.feed(&[ON, HOME, 127], true), EATEN);
-        assert_eq!(m.feed(&[OFF, HOME, 0], true), Fed { first: Some([ON, HOME, 127]), pass: true });
+        assert_eq!(m.feed(&[ON, HOME, 127], true, &p), EATEN);
+        assert_eq!(m.feed(&[OFF, HOME, 0], true, &p), Fed { first: Some([ON, HOME, 127]), pass: true });
         // held: the press once the other did not come
-        assert_eq!(m.feed(&[ON, DOWN, 127], true), EATEN);
+        assert_eq!(m.feed(&[ON, DOWN, 127], true, &p), EATEN);
         assert!(m.tick().is_none());
         std::thread::sleep(CHORD + Duration::from_millis(10));
         assert_eq!(m.tick(), Some([ON, DOWN, 127]));
-        assert_eq!(m.feed(&[OFF, DOWN, 0], true), PASS);
+        assert_eq!(m.feed(&[OFF, DOWN, 0], true, &p), PASS);
         // a key played while it waits comes after it
-        assert_eq!(m.feed(&[ON, DOWN, 127], true), EATEN);
-        assert_eq!(m.feed(&[ON, 60, 100], true), Fed { first: Some([ON, DOWN, 127]), pass: true });
+        assert_eq!(m.feed(&[ON, DOWN, 127], true, &p), EATEN);
+        assert_eq!(m.feed(&[ON, 60, 100], true, &p), Fed { first: Some([ON, DOWN, 127]), pass: true });
         // too late for a chord: two presses
-        assert_eq!(m.feed(&[ON, DOWN, 127], true), EATEN);
+        assert_eq!(m.feed(&[ON, DOWN, 127], true, &p), EATEN);
         std::thread::sleep(CHORD + Duration::from_millis(10));
-        assert_eq!(m.feed(&[ON, HOME, 127], true), Fed { first: Some([ON, DOWN, 127]), pass: false });
+        assert_eq!(m.feed(&[ON, HOME, 127], true, &p), Fed { first: Some([ON, DOWN, 127]), pass: false });
         assert!(!m.is_open());
     }
 
     #[test]
     fn an_instance_without_the_fm1_and_other_channels_are_left_alone() {
-        let m = Menu::default();
-        assert_eq!(m.feed(&[ON, DOWN, 127], false), PASS);
-        assert_eq!(m.feed(&[ON, HOME, 127], false), PASS);
-        assert_eq!(m.feed(&[0x90, DOWN, 127], true), PASS);
-        assert_eq!(m.feed(&[0xB0 | PANEL_CH, 28, 5], true), PASS);
+        let (m, p) = (Menu::default(), crate::Fm1Params::default());
+        assert_eq!(m.feed(&[ON, DOWN, 127], false, &p), PASS);
+        assert_eq!(m.feed(&[ON, HOME, 127], false, &p), PASS);
+        assert_eq!(m.feed(&[0x90, DOWN, 127], true, &p), PASS);
+        assert_eq!(m.feed(&[0xB0 | PANEL_CH, 28, 5], true, &p), PASS);
         assert!(!m.is_open());
     }
 

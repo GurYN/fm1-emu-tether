@@ -51,6 +51,8 @@ struct Ui {
     find: String,
     chosen: Option<String>,
     kind: Option<String>,
+    /// the list's row to bring into view (the firmware that runs, when the browser opens)
+    show_row: Option<usize>,
 }
 
 impl Default for Ui {
@@ -84,6 +86,7 @@ impl Default for Ui {
             find: String::new(),
             chosen: None,
             kind: None,
+            show_row: None,
         }
     }
 }
@@ -98,6 +101,15 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
         ui.grab = None;
     };
     create_egui_editor(params.editor_state.clone(), Ui::default(), build, move |ctx, setter, ui| {
+        // a firmware loaded from a browser that was seen to need a faster clock than the one set: raised to it
+        let want = params.want_mhz.swap(0, std::sync::atomic::Ordering::Relaxed) as u64;
+        if let Some(c) = Clock::ALL.into_iter().find(|c| c.mhz() >= want).filter(|c| c.mhz() > params.clock.value().mhz()) {
+            setter.begin_set_parameter(&params.clock);
+            setter.set_parameter(&params.clock, c);
+            setter.end_set_parameter(&params.clock);
+            ui.msg = format!("CPU clock raised to {}: this firmware needs it", c.name());
+            ui.msg_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(6));
+        }
         // TETHER: MASTER as the FM-1's pot set it, to the parameter (the machine's thread sees the
         // parameter there and lets go of its own copy)
         let tm = params.tether_master.load(std::sync::atomic::Ordering::Relaxed);
@@ -138,7 +150,10 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
                 if bar.selectable_label(ui.browse, "Browse firmwares…")
                     .on_hover_text("The community firmwares that run here: choose one, and it is fetched and loaded").clicked() {
                     ui.browse = !ui.browse;
-                    if ui.browse { crate::catalog::open(false); }
+                    if ui.browse {
+                        crate::catalog::open(false);
+                        if ui.chosen.is_none() { ui.chosen = Some(String::new()); } // (to settle on the one that runs)
+                    }
                 }
                 let has_firmware = !params.firmware.lock().unwrap().pkg.is_empty();
                 if bar.add_enabled(idle && has_firmware, egui::Button::new("Export save…"))
@@ -558,7 +573,11 @@ fn hub_job(entry: crate::catalog::Entry, params: Arc<Fm1Params>, link: Arc<Link>
     let job: Job = Default::default();
     let result = job.clone();
     std::thread::spawn(move || {
-        let run = || load_file(&crate::catalog::fetch(&entry)?, &params, &link);
+        let run = || -> Result<String, String> {
+            let said = load_file(&crate::catalog::fetch(&entry)?, &params, &link)?;
+            params.want_mhz.store(entry.min_mhz.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+            Ok(said)
+        };
         *result.lock().unwrap() = Some(run().map_err(|e| format!("{}: {e}", entry.name)));
     });
     job
@@ -572,6 +591,12 @@ fn browser(ctx: &egui::Context, ui: &mut Ui, params: &Arc<Fm1Params>, link: &Arc
         (s.list.clone(), s.status.clone(), s.busy)
     };
     let idle = ui.picking.is_none() && ui.job.is_none();
+    // opened with nothing chosen: the firmware that runs, shown in the list
+    if ui.chosen.as_deref() == Some("") && !list.is_empty() {
+        let name = params.firmware.lock().unwrap().name.clone();
+        ui.chosen = catalog::running(&list, &name).map(|i| list[i].id.clone());
+        ui.show_row = ui.chosen.as_ref().and_then(|id| list.iter().filter(|e| ui.kind.as_ref().is_none_or(|k| e.kind.contains(k))).position(|e| &e.id == id));
+    }
     let clock = params.clock.value().mhz();
     let mut open = true;
     let mut load: Option<catalog::Entry> = None;
@@ -624,7 +649,7 @@ fn browser(ctx: &egui::Context, ui: &mut Ui, params: &Arc<Fm1Params>, link: &Arc
                 egui::ScrollArea::vertical().id_salt("fw-about").max_height(90.0).show(w, |w| w.label(&e.about));
                 if let Some(mhz) = e.min_mhz.filter(|&mhz| u64::from(mhz) > clock) {
                     w.colored_label(egui::Color32::from_rgb(0xE0, 0xA0, 0x40),
-                        format!("Seen to run from {mhz} MHz up: the CPU clock is {clock} MHz"));
+                        format!("Seen to run from {mhz} MHz up: loading it raises the CPU clock from {clock} MHz"));
                 }
                 w.horizontal(|w| {
                     let here = catalog::local(e).is_some();
@@ -645,10 +670,15 @@ fn browser(ctx: &egui::Context, ui: &mut Ui, params: &Arc<Fm1Params>, link: &Arc
                 return;
             }
             let row = w.text_style_height(&egui::TextStyle::Body) + 4.0;
-            egui::ScrollArea::vertical().id_salt("fw-list").auto_shrink([false, false]).show_rows(w, row, found.len(), |w, rows| {
+            let mut area = egui::ScrollArea::vertical().id_salt("fw-list").auto_shrink([false, false]);
+            if let Some(i) = ui.show_row.take() {
+                area = area.vertical_scroll_offset((i as f32 - 3.0).max(0.0) * (row + w.spacing().item_spacing.y));
+            }
+            area.show_rows(w, row, found.len(), |w, rows| {
                 for e in &found[rows] {
                     let on = ui.chosen.as_deref() == Some(e.id.as_str());
-                    let text = format!("{}   {}   — {}", e.name, e.version, e.author);
+                    // (a dot: its package is here, it loads with no network)
+                    let text = format!("{} {}   {}   — {}", if catalog::local(e).is_some() { "●" } else { "○" }, e.name, e.version, e.author);
                     let r = w.selectable_label(on, text);
                     if r.clicked() { ui.chosen = Some(e.id.clone()); }
                     if r.double_clicked() && idle { load = Some((*e).clone()); }

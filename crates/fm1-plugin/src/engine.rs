@@ -452,7 +452,7 @@ pub fn run(
     };
     while !shared.quit.load(Ordering::Relaxed) {
         // (the FM-1's browser asks for a load as the window does)
-        while let Some(c) = shared.menu.take_load().or_else(|| cmds.try_recv().ok()) {
+        while let Some(c) = shared.menu.take_load(&params).or_else(|| cmds.try_recv().ok()) {
             let (c, prepared, loaded) = match c {
                 Cmd::Load { firmware, sectors, reply } => {
                     let sectors: Sectors = sectors.iter().map(|s| (s.at, s.data.to_vec())).collect();
@@ -603,7 +603,7 @@ pub fn run(
             // browser works: with no firmware it is the page shown, to choose one from
             for e in due.iter().filter(|e| e.frame <= made) {
                 crate::tether::claim(&shared, &params, &e.bytes[..e.len as usize]);
-                let _ = shared.menu.feed(&e.bytes[..e.len as usize], crate::tether::has(&shared));
+                let _ = shared.menu.feed(&e.bytes[..e.len as usize], crate::tether::has(&shared), &params);
             }
             let _ = shared.menu.tick();
             if m.is_none() && crate::tether::has(&shared) {
@@ -656,7 +656,7 @@ pub fn run(
                 let e = due.pop_front().unwrap();
                 crate::tether::claim(&shared, &params, &e.bytes[..e.len as usize]);
                 // TETHER: the FM-1's browser takes what is its own, and holds a press of its chord a moment
-                let fed = shared.menu.feed(&e.bytes[..e.len as usize], crate::tether::has(&shared));
+                let fed = shared.menu.feed(&e.bytes[..e.len as usize], crate::tether::has(&shared), &params);
                 if let Some(first) = fed.first {
                     ctl.feed(&first, mm, &params);
                 }

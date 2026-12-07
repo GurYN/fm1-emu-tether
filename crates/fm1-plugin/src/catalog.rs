@@ -150,6 +150,15 @@ pub fn file_name(e: &Entry) -> String {
     format!("{}.fwsc", if id.is_empty() { "firmware" } else { &id })
 }
 
+/// The list's firmware that runs, by the name its package was loaded under (the file's, without `.fwsc`).
+pub fn running(list: &[Entry], name: &str) -> Option<usize> {
+    if name.is_empty() {
+        return None;
+    }
+    list.iter().position(|e| file_name(e).strip_suffix(".fwsc").is_some_and(|stem| stem == name))
+        .or_else(|| list.iter().position(|e| e.id == name))
+}
+
 /// The package's file, if it is here already.
 pub fn local(e: &Entry) -> Option<PathBuf> {
     Some(dir().join(file_name(e))).filter(|p| p.is_file())
@@ -240,6 +249,7 @@ mod tests {
     fn a_package_is_kept_under_a_plain_name() {
         let l = parse(SAMPLE.as_bytes()).unwrap();
         assert_eq!(file_name(&l[0]), "sloop-2.8.5.fwsc");
+        assert_eq!((running(&l, "sloop-2.8.5"), running(&l, "odd"), running(&l, "sloop"), running(&l, "")), (Some(0), Some(1), Some(0), None));
         assert_eq!(file_name(&l[1]), "odd.fwsc");
         let e = |id: &str, p: &str| Entry { id: id.into(), package: Some(p.into()), ..Default::default() };
         assert_eq!(file_name(&e("../up", "https://x/.hidden.fwsc")), "up.fwsc");

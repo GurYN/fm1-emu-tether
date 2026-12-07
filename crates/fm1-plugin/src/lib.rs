@@ -80,6 +80,9 @@ pub struct Fm1Params {
     /// the window closed is the project's too.
     #[persist = "tether-master"]
     pub tether_master: std::sync::atomic::AtomicI32,
+    /// The clock (MHz) a firmware loaded from the browser was seen to need, for the window to raise the CPU clock
+    /// to (0: none). Not the project's: the clock parameter is.
+    pub want_mhz: std::sync::atomic::AtomicU32,
 
     /// The MASTER pot.
     #[id = "master"]
@@ -187,6 +190,7 @@ impl Default for Fm1Params {
             map: Mutex::new(map::MapView::default()),
             halt: Mutex::new(None),
             tether_master: std::sync::atomic::AtomicI32::new(-1),
+            want_mhz: Default::default(),
             master: FloatParam::new("Master", 900.0 / 1023.0, FloatRange::Linear { min: 0.0, max: 1.0 })
                 .with_unit(" %")
                 .with_value_to_string(formatters::v2s_f32_percentage(0))
