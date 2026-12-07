@@ -266,12 +266,20 @@ impl Menu {
             if row == at {
                 rect(fb, 0, y - 2, 240, 18, BAR);
             }
-            text(fb, 4, y, &e.name.chars().take(19).collect::<String>(), 2, if row == at { INK } else { DIM });
+            // a dot before the name, as in the window: full, its package is here; a ring, to fetch
+            let ink = if row == at { INK } else { DIM };
+            let here = catalog::local(e).is_some();
+            for (dy, dx) in (-4i32..=4).flat_map(|dy| (-4i32..=4).map(move |dx| (dy, dx))) {
+                let d = dx * dx + dy * dy;
+                if d <= 17 && (here || d >= 9) {
+                    rect(fb, 9 + dx, y + 7 + dy, 1, 1, ink);
+                }
+            }
+            text(fb, 20, y, &e.name.chars().take(18).collect::<String>(), 2, ink);
         }
         rect(fb, 0, 188, 240, 1, DIM);
         if let Some(e) = found.get(at) {
-            let here = if catalog::local(e).is_some() { " *" } else { "" };
-            text(fb, 4, 194, &format!("{} by {}{here}", e.version, e.author).chars().take(39).collect::<String>(), 1, INK);
+            text(fb, 4, 194, &format!("{} by {}", e.version, e.author).chars().take(39).collect::<String>(), 1, INK);
         }
         if msg.is_empty() {
             text(fb, 4, 210, "SELECT: list   KNOB 1: kind", 1, DIM);
