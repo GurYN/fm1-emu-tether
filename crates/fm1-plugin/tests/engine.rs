@@ -12,7 +12,8 @@ fn a_note_sounds_when_it_is_due() {
         Err(_) => return eprintln!("no reference/firmwares/felucca.fwsc: skipped"),
     };
     let shared = Arc::new(Shared {
-        view: Mutex::new(View { lcd: vec![0; 240 * 240], leds: [0.0; 41], pads: [0; 16], board: fm1_soc::Board::Fm1, booted: false, halted: false, speed: 0.0, starved: 0, late: 0 }),
+        view: Mutex::new(View { lcd: vec![0; 240 * 240], leds: [0.0; 41], play_green: 0.0, pads: [0; 16], board: fm1_soc::Board::Fm1, booted: false, halted: false, speed: 0.0, starved: 0, late: 0 }),
+        tether: Default::default(),
         quit: Default::default(),
     });
     let params = Arc::new(fm1_plugin::Fm1Params::default());
@@ -55,7 +56,8 @@ fn it_runs_when_the_host_takes_no_audio() {
         Err(_) => return eprintln!("no reference/firmwares/felucca.fwsc: skipped"),
     };
     let shared = Arc::new(Shared {
-        view: Mutex::new(View { lcd: vec![0; 240 * 240], leds: [0.0; 41], pads: [0; 16], board: fm1_soc::Board::Fm1, booted: false, halted: false, speed: 0.0, starved: 0, late: 0 }),
+        view: Mutex::new(View { lcd: vec![0; 240 * 240], leds: [0.0; 41], play_green: 0.0, pads: [0; 16], board: fm1_soc::Board::Fm1, booted: false, halted: false, speed: 0.0, starved: 0, late: 0 }),
+        tether: Default::default(),
         quit: Default::default(),
     });
     let params = Arc::new(fm1_plugin::Fm1Params::default());
@@ -90,7 +92,8 @@ fn a_click_reaches_the_firmware_however_short() {
         Err(_) => return eprintln!("no reference/firmwares/felucca.fwsc: skipped"),
     };
     let shared = Arc::new(Shared {
-        view: Mutex::new(View { lcd: vec![0; 240 * 240], leds: [0.0; 41], pads: [0; 16], board: fm1_soc::Board::Fm1, booted: false, halted: false, speed: 0.0, starved: 0, late: 0 }),
+        view: Mutex::new(View { lcd: vec![0; 240 * 240], leds: [0.0; 41], play_green: 0.0, pads: [0; 16], board: fm1_soc::Board::Fm1, booted: false, halted: false, speed: 0.0, starved: 0, late: 0 }),
+        tether: Default::default(),
         quit: Default::default(),
     });
     let params = Arc::new(fm1_plugin::Fm1Params::default());

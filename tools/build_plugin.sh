@@ -14,6 +14,11 @@ cd "$(dirname "$0")/.."
 root=$PWD
 out=$root/target/plugin
 mkdir -p "$out"
+# the standalone app's menu is compiled by ibtool, which is Xcode's: with the command line tools
+# selected and Xcode installed, this build uses Xcode's
+if ! xcrun --find ibtool >/dev/null 2>&1 && [ -d /Applications/Xcode.app/Contents/Developer ]; then
+  export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+fi
 # a Developer ID signature takes the hardened runtime and a timestamp (notarization wants both);
 # the CLAP inside each bundle is signed before it goes in, so the bundles are signed without --deep
 identity=${SIGN_IDENTITY:--}
@@ -72,7 +77,15 @@ rm -rf "$out/FM-1.vst3/Contents/PlugIns"
 mkdir -p "$out/FM-1.vst3/Contents/PlugIns"
 cp -R "$clap" "$out/FM-1.vst3/Contents/PlugIns/"
 sign "$out/FM-1.vst3"
-echo "built $clap, $out/FM-1.component and $out/FM-1.vst3"
+# the standalone app (TETHER: the FM-1 as its terminal without a DAW), the CLAP inside it too
+app=$(find "$out/build" -maxdepth 2 -name "FM-1.app" -type d | head -1)
+rm -rf "$out/FM-1.app"
+cp -R "$app" "$out/FM-1.app"
+rm -rf "$out/FM-1.app/Contents/PlugIns"
+mkdir -p "$out/FM-1.app/Contents/PlugIns"
+cp -R "$clap" "$out/FM-1.app/Contents/PlugIns/"
+sign "$out/FM-1.app"
+echo "built $clap, $out/FM-1.component, $out/FM-1.vst3 and $out/FM-1.app"
 
 [ -n "${NO_INSTALL:-}" ] && exit 0
 dst=~/Library/Audio/Plug-Ins
@@ -81,6 +94,9 @@ rm -rf "$dst/CLAP/FM-1.clap" "$dst/Components/FM-1.component" "$dst/VST3/FM-1.vs
 cp -R "$clap" "$dst/CLAP/"
 cp -R "$out/FM-1.component" "$dst/Components/"
 cp -R "$out/FM-1.vst3" "$dst/VST3/"
+mkdir -p ~/Applications
+rm -rf ~/Applications/FM-1.app
+cp -R "$out/FM-1.app" ~/Applications/
 # (the AU host caches components: a new build is seen once it is told to look again)
 killall -9 AudioComponentRegistrar 2>/dev/null || true
 echo "installed in $dst"

@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{mpsc, Arc, Mutex};
 
 mod editor;
+mod tether;
 pub mod engine;
 pub mod savefile;
 #[path = "../../fm1-live/src/wav.rs"]
@@ -72,6 +73,11 @@ pub struct Fm1Params {
     /// Why the firmware loaded does not run, as the machine's thread tells the window (not saved):
     /// it did not boot, or it halted.
     pub halt: Mutex<Option<String>>,
+    /// TETHER: MASTER as the FM-1's own pot set it, 0..127, until the window gives it to the MASTER
+    /// parameter (only a window can set a parameter); -1: the parameter's. Saved, so a level set with
+    /// the window closed is the project's too.
+    #[persist = "tether-master"]
+    pub tether_master: std::sync::atomic::AtomicI32,
 
     /// The MASTER pot.
     #[id = "master"]
@@ -178,6 +184,7 @@ impl Default for Fm1Params {
             controller: Mutex::new(map::Controller::default()),
             map: Mutex::new(map::MapView::default()),
             halt: Mutex::new(None),
+            tether_master: std::sync::atomic::AtomicI32::new(-1),
             master: FloatParam::new("Master", 900.0 / 1023.0, FloatRange::Linear { min: 0.0, max: 1.0 })
                 .with_unit(" %")
                 .with_value_to_string(formatters::v2s_f32_percentage(0))
@@ -256,6 +263,7 @@ impl Fm1 {
             view: Mutex::new(View {
                 lcd: vec![0; 240 * 240],
                 leds: [0.0; 41],
+                play_green: 0.0,
                 pads: [0; 16],
                 board: fm1_soc::Board::Fm1,
                 booted: false,
@@ -264,6 +272,7 @@ impl Fm1 {
                 starved: 0,
                 late: 0,
             }),
+            tether: Default::default(),
             quit: Default::default(),
         });
         let (tx, rx) = mpsc::channel();
@@ -340,6 +349,7 @@ impl Plugin for Fm1 {
     }
 
     fn initialize(&mut self, _layout: &AudioIOLayout, cfg: &BufferConfig, ctx: &mut impl InitContext<Self>) -> bool {
+        tether::start();
         let link = self.start();
         self.ratio = RATE / cfg.sample_rate as f64;
         // a host block's frames, and the lead chosen: room for a DMA half and the emulation's unevenness
@@ -375,6 +385,7 @@ impl Plugin for Fm1 {
             self.lead = self.block + want.frames();
             ctx.set_latency_samples((self.lead as f64 / self.ratio).round() as u32);
         }
+        tether::playing(ctx.transport().playing);
         let start = self.taken;
         while let Some(ev) = ctx.next_event() {
             let at = ev.timing();

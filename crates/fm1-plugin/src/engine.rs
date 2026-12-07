@@ -242,6 +242,8 @@ impl Ctl {
 pub struct View {
     pub lcd: Vec<u16>,
     pub leds: [f32; 41],
+    /// PLAY's second, green LED (the panel drawn has one PLAY light; the FM-1 as a terminal has both)
+    pub play_green: f32,
     /// SMK-37: the pads' colours
     pub pads: [u32; 16],
     pub board: Board,
@@ -260,6 +262,8 @@ type Sectors = Vec<(u32, Vec<u8>)>;
 
 pub struct Shared {
     pub view: Mutex<View>,
+    /// TETHER: the FM-1's MASTER pot and this instance's level (tether.rs)
+    pub tether: crate::tether::Pot,
     pub quit: AtomicBool,
 }
 
@@ -425,6 +429,7 @@ pub fn run(
     let mut made: u64 = 0; // frames pushed since boot
     let mut due: VecDeque<Midi> = VecDeque::new();
     let mut pot = u16::MAX;
+    let mut host_pot = u16::MAX;
     // the sectors last put in the project's state
     let mut saved: Sectors = Vec::new();
     let mut last_view = Instant::now();
@@ -560,7 +565,24 @@ pub fn run(
         }
         snapshots(&mut pending, m.as_ref(), &params, Instant::now());
         // the MASTER pot, a host parameter
-        let p = (params.master.value() * 1023.0).round().clamp(0.0, 1023.0) as u16;
+        // (with the FM-1 as the terminal, its own pot, until the host moves the parameter)
+        let hp = (params.master.value() * 1023.0).round().clamp(0.0, 1023.0) as u16;
+        let hp7 = ((hp as u32 * 127 + 511) / 1023) as i32;
+        let mut tm = params.tether_master.load(Ordering::Relaxed);
+        if tm >= 0 && hp7 == tm {
+            // the window gave the pot's level to the parameter: the parameter's from here
+            params.tether_master.store(-1, Ordering::Relaxed);
+            tm = -1;
+        } else if hp != host_pot && host_pot != u16::MAX && hp7 != shared.tether.pushed.load(Ordering::Relaxed) {
+            // the host moved the parameter (not the window for the pot, which has moved on since: the
+            // pot's level stays): its level, and the pot has to catch it again
+            params.tether_master.store(-1, Ordering::Relaxed);
+            tm = -1;
+            shared.tether.caught.store(false, Ordering::Relaxed);
+        }
+        host_pot = hp;
+        shared.tether.level.store(if tm >= 0 { tm } else { hp7 }, Ordering::Relaxed);
+        let p = if tm >= 0 { (tm as u32 * 1023 / 127) as u16 } else { hp };
         if p != pot && m.as_ref().is_some_and(|m| m.soc.board == Board::Fm1) {
             pot = p;
             apply(&mut m, Action::Adc { ch: 4, value: p });
@@ -619,6 +641,7 @@ pub fn run(
         } else {
             while due.front().is_some_and(|e| e.frame <= made) {
                 let e = due.pop_front().unwrap();
+                crate::tether::claim(&shared, &params, &e.bytes[..e.len as usize]);
                 ctl.feed(&e.bytes[..e.len as usize], mm, &params);
             }
             let t0 = Instant::now();
@@ -652,6 +675,7 @@ pub fn run(
             } else {
                 mm.soc.periph.led_shown()
             };
+            v.play_green = mm.soc.periph.led_green;
             v.pads = mm.soc.periph.smk.pads;
             v.halted = mm.halted().is_some();
             if speed_t.elapsed() >= Duration::from_secs(1) {

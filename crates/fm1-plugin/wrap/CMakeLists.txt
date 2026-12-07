@@ -54,6 +54,19 @@ if (APPLE)
             MACOS_EMBEDDED_CLAP_LOCATION "${FM1_CLAP}")
 endif ()
 
+# TETHER: the plugin as an application of its own (clap-wrapper's standalone host: the default audio
+# output, every MIDI input), for the FM-1 as its terminal without a DAW.
+if (APPLE)
+    add_executable(fm1_standalone)
+    target_add_standalone_wrapper(
+            TARGET fm1_standalone
+            OUTPUT_NAME "FM-1"
+            BUNDLE_IDENTIFIER "io.github.joakimeriksson.fm1-emu.standalone"
+            BUNDLE_VERSION "${PROJECT_VERSION}"
+            HOSTED_CLAP_NAME "FM-1"
+            MACOS_EMBEDDED_CLAP_LOCATION "${FM1_CLAP}")
+endif ()
+
 # The VST3 (Steinberg's SDK, MIT since 3.8): on macOS the same CLAP inside; on Windows a bundle
 # folder (FM-1.vst3/Contents/x86_64-win/FM-1.vst3) that loads FM-1.clap from the CLAP folders.
 add_library(fm1_vst3 MODULE)

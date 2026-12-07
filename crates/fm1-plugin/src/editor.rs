@@ -89,6 +89,15 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
         ui.grab = None;
     };
     create_egui_editor(params.editor_state.clone(), Ui::default(), build, move |ctx, setter, ui| {
+        // TETHER: MASTER as the FM-1's pot set it, to the parameter (the machine's thread sees the
+        // parameter there and lets go of its own copy)
+        let tm = params.tether_master.load(std::sync::atomic::Ordering::Relaxed);
+        if tm >= 0 {
+            setter.begin_set_parameter(&params.master);
+            link.shared.tether.pushed.store(tm, std::sync::atomic::Ordering::Relaxed);
+            setter.set_parameter(&params.master, tm as f32 / 127.0);
+            setter.end_set_parameter(&params.master);
+        }
         let (lcd, leds, pads, board, booted, halted, speed, late) = {
             let v = link.shared.view.lock().unwrap();
             (v.lcd.clone(), v.leds, v.pads, v.board, v.booted, v.halted, v.speed, v.late)

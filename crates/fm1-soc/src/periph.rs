@@ -285,6 +285,10 @@ pub struct Periph {
     /// Front-panel LEDs: cycles each key/button LED has been lit, and the
     /// cycle of the last change of the LED lines or the column latch.
     led_acc: [u64; 41],
+    /// PLAY's second, green LED: the keyless matrix position column 8 on LED line 1 (fm1-base
+    /// device/plat_fm1.c). Its time lit, and its lit fraction over the window last taken.
+    led_green_acc: u64,
+    pub led_green: f32,
     /// The LED state (lines, latched column) credited last and the time pending for it.
     led_key: (u32, u16),
     led_pend: u64,
@@ -441,6 +445,8 @@ impl Default for Periph {
             pa_out: 0,
             ph_out: 0,
             led_acc: [0; 41],
+            led_green_acc: 0,
+            led_green: 0.0,
             led_key: (0, 0),
             led_pend: 0,
             led_last: 0,
@@ -707,6 +713,8 @@ impl Periph {
             sr_shift: old.sr_shift,
             sr_latched: old.sr_latched,
             led_acc: old.led_acc,
+            led_green_acc: old.led_green_acc,
+            led_green: old.led_green,
             led_last: old.led_last,
             led_since: old.led_since,
             led_avg: old.led_avg,
@@ -1308,6 +1316,9 @@ impl Periph {
             if latched & (1 << col) != 0 {
                 continue;
             }
+            if col == 8 && lines & 2 != 0 {
+                self.led_green_acc += dt;
+            }
             for (row, keys) in KEYMAP.iter().enumerate().take(5).skip(1) {
                 if lines & (1 << row) != 0 {
                     let id = keys[col];
@@ -1324,6 +1335,7 @@ impl Periph {
         self.led_credit();
         self.led_flush();
         let span = (self.cycles - self.led_since).max(1) as f32;
+        self.led_green = self.led_green_acc as f32 / span;
         std::array::from_fn(|i| self.led_acc[i] as f32 / span)
     }
 
@@ -1332,6 +1344,7 @@ impl Periph {
         let out = self.led_peek();
         self.led_since = self.cycles;
         self.led_acc = [0; 41];
+        self.led_green_acc = 0;
         out
     }
 
