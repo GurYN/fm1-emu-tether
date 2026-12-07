@@ -44,6 +44,18 @@ pub struct Entry {
     #[serde(rename = "minMhz")]
     pub min_mhz: Option<u32>,
     pub sha256: Option<String>,
+    /// the Hub's words for what it is (synth, drums, ...): one in the list, or a few
+    #[serde(default, deserialize_with = "words")]
+    pub kind: Vec<String>,
+}
+
+/// A word, a list of words, or neither (anything else: none, and the entry still reads).
+fn words<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(s) => vec![s],
+        serde_json::Value::Array(a) => a.into_iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
+        _ => Vec::new(),
+    })
 }
 
 #[derive(Default)]
@@ -191,9 +203,17 @@ fn keep(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether the firmware answers a search: every word of it in its name, author, text or licence.
+/// The kinds the list's firmwares have, in order; none where the list does not say.
+pub fn kinds(list: &[Entry]) -> Vec<String> {
+    let mut k: Vec<String> = list.iter().flat_map(|e| e.kind.iter().cloned()).filter(|k| !k.is_empty()).collect();
+    k.sort();
+    k.dedup();
+    k
+}
+
+/// Whether the firmware answers a search: every word of it in its name, author, text, licence or kind.
 pub fn finds(e: &Entry, words: &str) -> bool {
-    let hay = format!("{} {} {} {} {}", e.name, e.author, e.about, e.license, e.id).to_lowercase();
+    let hay = format!("{} {} {} {} {} {}", e.name, e.author, e.about, e.license, e.id, e.kind.join(" ")).to_lowercase();
     words.to_lowercase().split_whitespace().all(|w| hay.contains(w))
 }
 
@@ -203,9 +223,9 @@ mod tests {
 
     const SAMPLE: &str = r#"{"note":"n","default":"felucca","skipped":{},"firmwares":[
         {"id":"mvave","name":"M-VAVE stock firmware (your copy)","version":"","author":"M-VAVE","license":"M-VAVE's own","about":"bring it","byo":true},
-        {"id":"sloop","name":"SLOOP","version":"2.8.5","author":"isod89","license":"GPL-3.0","about":"A groovebox.","repo":"https://github.com/isod89/sloop-fm1","package":"https://thefirmwarehub.com/fw/sloop-2.8.5.fwsc","hub":"sloop","minMhz":120,"minMhzPackage":"sloop-2.8.5.fwsc","later":{"a":1}},
+        {"id":"sloop","name":"SLOOP","version":"2.8.5","author":"isod89","license":"GPL-3.0","about":"A groovebox.","repo":"https://github.com/isod89/sloop-fm1","package":"https://thefirmwarehub.com/fw/sloop-2.8.5.fwsc","hub":"sloop","kind":"groove","minMhz":120,"minMhzPackage":"sloop-2.8.5.fwsc","later":{"a":1}},
         {"id":"plain","name":"Plain","package":"http://example.com/plain.fwsc"},
-        {"id":"odd","name":"Odd","author":"someone","package":"https://example.com/get?file=../../x"},
+        {"id":"odd","name":"Odd","author":"someone","kind":["synth","dev",3],"package":"https://example.com/get?file=../../x"},
         {"name":"no id","package":"https://example.com/a.fwsc"}]}"#;
 
     #[test]
@@ -238,6 +258,7 @@ mod tests {
     #[test]
     fn a_search_wants_every_word() {
         let l = parse(SAMPLE.as_bytes()).unwrap();
+        assert_eq!(kinds(&l), ["dev", "groove", "synth"]);
         assert!(finds(&l[0], "") && finds(&l[0], "groove ISOD") && finds(&l[0], "gpl") && !finds(&l[0], "groove drums"));
     }
 }

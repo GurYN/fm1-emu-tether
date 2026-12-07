@@ -50,6 +50,7 @@ struct Ui {
     browse: bool,
     find: String,
     chosen: Option<String>,
+    kind: Option<String>,
 }
 
 impl Default for Ui {
@@ -82,6 +83,7 @@ impl Default for Ui {
             browse: false,
             find: String::new(),
             chosen: None,
+            kind: None,
         }
     }
 }
@@ -578,17 +580,31 @@ fn browser(ctx: &egui::Context, ui: &mut Ui, params: &Arc<Fm1Params>, link: &Arc
         w.horizontal(|w| {
             w.label("Search");
             w.add(egui::TextEdit::singleline(&mut ui.find).hint_text("name, author, word").desired_width(220.0));
+            let kinds = catalog::kinds(&list);
+            if kinds.is_empty() {
+                ui.kind = None;
+            } else {
+                egui::ComboBox::from_id_salt("fw-kind").width(110.0)
+                    .selected_text(ui.kind.clone().unwrap_or_else(|| "every kind".into())).show_ui(w, |m| {
+                    if m.selectable_label(ui.kind.is_none(), "every kind").clicked() { ui.kind = None; }
+                    for k in kinds {
+                        if m.selectable_label(ui.kind.as_ref() == Some(&k), k.as_str()).clicked() { ui.kind = Some(k); }
+                    }
+                });
+            }
             if w.add_enabled(!busy, egui::Button::new("Refresh")).on_hover_text("Read the list again from the network").clicked() {
                 catalog::open(true);
             }
             if busy { w.spinner(); }
         });
         w.separator();
-        let found: Vec<&catalog::Entry> = list.iter().filter(|e| catalog::finds(e, &ui.find)).collect();
+        let found: Vec<&catalog::Entry> = list.iter()
+            .filter(|e| ui.kind.as_ref().is_none_or(|k| e.kind.contains(k)))
+            .filter(|e| catalog::finds(e, &ui.find)).collect();
         // the foot first, so the list takes what is left
         egui::TopBottomPanel::bottom("fw-foot").show_inside(w, |w| {
             w.horizontal_wrapped(|w| {
-                w.small(if ui.find.trim().is_empty() { status.clone() } else { format!("{} of {}", found.len(), list.len()) });
+                w.small(if ui.find.trim().is_empty() && ui.kind.is_none() { status.clone() } else { format!("{} of {}", found.len(), list.len()) });
                 w.small("·");
                 w.hyperlink_to(egui::RichText::new(catalog::CREDIT).small(), catalog::CREDIT_URL);
                 w.small("· each firmware is its maker's work, under its own licence");
@@ -603,6 +619,7 @@ fn browser(ctx: &egui::Context, ui: &mut Ui, params: &Arc<Fm1Params>, link: &Arc
                     w.label(&e.version);
                     w.label(format!("by {}", if e.author.is_empty() { "?" } else { &e.author }));
                     w.label(format!("· {}", if e.license.is_empty() { "see the repository" } else { &e.license }));
+                    if !e.kind.is_empty() { w.label(format!("· {}", e.kind.join(", "))); }
                 });
                 egui::ScrollArea::vertical().id_salt("fw-about").max_height(90.0).show(w, |w| w.label(&e.about));
                 if let Some(mhz) = e.min_mhz.filter(|&mhz| u64::from(mhz) > clock) {

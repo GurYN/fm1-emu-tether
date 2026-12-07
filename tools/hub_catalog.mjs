@@ -113,6 +113,9 @@ for (const h of hub.firmwares) {
     package: new URL(h.pkg, HUB).href,
     ...(o.installer ? { installer: o.installer } : {}),
     hub: h.id,
+    // for what loads a package without the page (the plugin's browser): what it is, and what to check it against
+    ...(h.kind ? { kind: h.kind } : {}),
+    ...(/^[0-9a-f]{64}$/i.test(h.sha256 || "") ? { sha256: h.sha256.toLowerCase() } : {}),
   });
 }
 // our own list, after the Hub's (an id the Hub lists too: the Hub's entry above, our texts)
@@ -152,7 +155,8 @@ const note = "Community firmwares for the M-VAVE FM-1: the FM-1 Firmware Hub's l
   "this repository's FM-1 SID, M-VAVE's own, a few from fm1-editor.com/firmware). Generated: edit " +
   "web/firmwares-own.json (the default too), not this file. The web page fetches each package when started and " +
   "unpacks it with web/fwsc.js; tools/fetch_firmwares.mjs does the same into reference/firmwares for " +
-  "fm1-live. \"hub\": the firmware's id on the Hub (its card: thefirmwarehub.com/#fw-<hub>). \"minMhz\": the " +
+  "fm1-live. \"hub\": the firmware's id on the Hub (its card: thefirmwarehub.com/#fw-<hub>). \"kind\": the Hub's word for what it is (synth, drums, ...). " +
+  "\"sha256\": the package's, from the Hub: what fetches it checks it. \"minMhz\": the " +
   "lowest clock it plays at without running out of time, measured on the package whose SHA-256 begins with " +
   "\"minMhzPackage\" (tools/clock_floors.py). \"skipped\": Hub " +
   "firmwares not run here, by the Hub's id, with why; the page lists the Hub's other firmwares not in this file " +
