@@ -10,6 +10,9 @@
 //!   PLAY                             fetch the firmware if it is not here, and load it
 //!   HOME                             back to the firmware
 //!
+//! When the list rests on a firmware for [`PEEK`], the page shows that firmware's screen (crate::catalog's picture
+//! of it, the LCD's own size), with its name under it; the next turn or press is back in the list.
+//!
 //! The machine's thread gives it the panel's MIDI ([`Menu::feed`], [`Menu::tick`]) and takes the load it asks for
 //! ([`Menu::take_load`]); the bridge's thread draws it in place of the firmware's screen ([`Menu::draw`]). The list
 //! is crate::catalog's, the one the window's browser shows.
@@ -32,6 +35,8 @@ const B_OCT_UP: u8 = 13;
 const CC_ENC0: u8 = 20;
 const E_KNOB1: u8 = 3;
 const ROWS: usize = 8;
+/// how long the list rests on a firmware before the page shows its screen
+const PEEK: Duration = Duration::from_millis(800);
 
 /// What the machine's thread does with a message of the panel's.
 #[derive(Debug, PartialEq, Eq, Default)]
@@ -64,6 +69,8 @@ struct Inner {
     sought: bool,
     /// the clock (MHz) the firmware being loaded was seen to need
     needs: u32,
+    /// where the list rests (the kind, the row), and since when
+    rest: Option<((usize, usize), Instant)>,
 }
 
 impl Inner {
@@ -238,8 +245,13 @@ impl Menu {
                 return None;
             }
             s.settle(&list);
+            let here = (s.kind, s.at);
+            if s.rest.is_none_or(|r| r.0 != here) {
+                s.rest = Some((here, Instant::now()));
+            }
             (s.kind, s.at, s.msg.clone())
         };
+        let rested = self.0.lock().unwrap().rest.is_some_and(|r| r.1.elapsed() >= PEEK);
         const INK: u16 = 0xFFFF;
         const DIM: u16 = 0x8C71;
         const BAR: u16 = 0x0339;
@@ -249,6 +261,24 @@ impl Menu {
         let kind = kind_at.checked_sub(1).and_then(|k| kinds.get(k));
         let found: Vec<&Entry> = list.iter().filter(|e| kind.is_none_or(|k| e.kind.contains(k))).collect();
         let at = at.min(found.len().saturating_sub(1));
+        // the lights: the buttons that do something here (the panel's ids: OCT- 0, OCT+ 1, HOME 8, PLAY 12)
+        let mut leds = [0.0; 41];
+        for id in [0, 1, 8, 12] {
+            leds[id] = tether_host::LED_FULL;
+        }
+        // the list rests on a firmware, and nothing is being said: its screen (asked of the page only now)
+        if let (true, true, Some(e)) = (rested, msg.is_empty(), found.get(at)) {
+            if let catalog::Shot::Here(px) = catalog::shot(&e.id) {
+                for (o, p) in fb.iter_mut().zip(px.chunks_exact(4)) {
+                    *o = (p[0] as u16 >> 3) << 11 | (p[1] as u16 >> 2) << 5 | p[2] as u16 >> 3;
+                }
+                rect(fb, 0, 226, 240, 14, 0);
+                let name: String = e.name.chars().take(26).collect();
+                text(fb, 4, 230, &name, 1, INK);
+                text(fb, 236 - 6 * 10, 230, "PLAY: load", 1, DIM);
+                return Some(leds);
+            }
+        }
         text(fb, 4, 4, "Firmwares", 2, INK);
         let count = if found.is_empty() { String::new() } else { format!("{}/{}", at + 1, found.len()) };
         text(fb, 236 - 6 * count.len() as i32, 8, &count, 1, DIM);
@@ -288,11 +318,6 @@ impl Menu {
             for (i, line) in msg.chars().take(78).collect::<Vec<_>>().chunks(39).enumerate() {
                 text(fb, 4, 210 + 14 * i as i32, &line.iter().collect::<String>(), 1, WARM);
             }
-        }
-        // the lights: the buttons that do something here (the panel's ids: OCT- 0, OCT+ 1, HOME 8, PLAY 12)
-        let mut leds = [0.0; 41];
-        for id in [0, 1, 8, 12] {
-            leds[id] = tether_host::LED_FULL;
         }
         Some(leds)
     }
