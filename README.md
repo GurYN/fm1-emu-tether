@@ -15,7 +15,7 @@ emulator: the emulation, the page and the plugin it starts from are his work and
 beside it. The firmware that runs is bgirl-fm1 by Doug Smith.*
 
 **Status: work in progress.** It works in Logic Pro on macOS with a real FM-1. Nothing is released:
-it is built from this repository's `tether-probe` branch.
+it is built from this repository.
 
 ## The two halves
 
@@ -52,12 +52,12 @@ The plugin takes one crate from fm1-tether, so the two repositories sit side by 
 
 ```
 projects/
-  fm1-emu-tether/     this repository, on its tether-probe branch
+  fm1-emu-tether/     this repository
   fm1-tether/
 ```
 
 ```sh
-git clone --recurse-submodules -b tether-probe https://github.com/GurYN/fm1-emu-tether.git
+git clone --recurse-submodules https://github.com/GurYN/fm1-emu-tether.git
 git clone https://github.com/GurYN/fm1-tether.git
 cd fm1-emu-tether
 tools/build_plugin.sh
@@ -168,7 +168,7 @@ links the repository.
 - [crates/fm1-plugin/README.md](crates/fm1-plugin/README.md): the plugin in detail (formats, build
   options, signing, latency, tests).
 - [README-fm1-emu.md](README-fm1-emu.md): the original project's README, as it was when this fork
-  left it: the emulator, its page, the SMK-37, the command-line tools. Its links to the page, the
+  left it (the `master` branch here follows the original): the emulator, its page, the SMK-37, the command-line tools. Its links to the page, the
   downloads and the releases lead to the original, whose plugin is named FM-1.
 - [fm1-tether](https://github.com/GurYN/fm1-tether): the Terminal, the protocol.
 
