@@ -16,6 +16,7 @@ use std::sync::{mpsc, Arc, Mutex};
 
 mod editor;
 mod catalog;
+mod keys;
 mod menu;
 mod tether;
 pub mod engine;

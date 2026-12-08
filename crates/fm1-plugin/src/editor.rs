@@ -100,7 +100,13 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
         ui.tex = None;
         ui.grab = None;
     };
-    create_egui_editor(params.editor_state.clone(), Ui::default(), build, move |ctx, setter, ui| {
+    let keys = Arc::new(crate::keys::Keys::default());
+    let typing = keys.clone();
+    let made = create_egui_editor(params.editor_state.clone(), Ui::default(), build, move |ctx, setter, ui| {
+        // a text field (the browser's search) wants the keyboard: the host may have it for its own key commands
+        if ctx.wants_keyboard_input() {
+            typing.take();
+        }
         // a firmware loaded from a browser that was seen to need a faster clock than the one set: raised to it
         let want = params.want_mhz.swap(0, std::sync::atomic::Ordering::Relaxed) as u64;
         if let Some(c) = Clock::ALL.into_iter().find(|c| c.mhz() >= want).filter(|c| c.mhz() > params.clock.value().mhz()) {
@@ -466,7 +472,8 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
             }
         });
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
-    })
+    })?;
+    Some(crate::keys::wrap(made, keys))
 }
 
 /// Ask for a package. The dialog runs modally, so not from inside the window's frame: macOS
@@ -686,7 +693,7 @@ fn browser(ctx: &egui::Context, ui: &mut Ui, params: &Arc<Fm1Params>, link: &Arc
                         if here {
                             w.painter().circle_filled(dot.center(), 3.5, w.visuals().strong_text_color());
                         } else {
-                            w.painter().circle_stroke(dot.center(), 3.0, egui::Stroke::new(1.0, ink));
+                            w.painter().circle_stroke(dot.center(), 3.0, egui::Stroke::new(1.0_f32, ink));
                         }
                         w.selectable_label(on, format!("{}   {}   — {}", e.name, e.version, e.author))
                     }).inner;
