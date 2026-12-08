@@ -236,7 +236,7 @@ projects/
 ```
 
 `tools/build_plugin.sh` also builds **FM-1-Tether.app**, the plugin as a standalone application
-(clap-wrapper's), and installs it in `~/Applications`. It needs Xcode, not only the command line
+(clap-wrapper's), and installs it in `~/Applications`. Its icon is drawn by `tools/plugin_icon.sh`. It needs Xcode, not only the command line
 tools.
 
 ## How it runs

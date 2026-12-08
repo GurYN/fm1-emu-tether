@@ -84,6 +84,11 @@ cp -R "$app" "$out/FM-1-Tether.app"
 rm -rf "$out/FM-1-Tether.app/Contents/PlugIns"
 mkdir -p "$out/FM-1-Tether.app/Contents/PlugIns"
 cp -R "$clap" "$out/FM-1-Tether.app/Contents/PlugIns/"
+# its icon (tools/plugin_icon.sh draws it), and the name and identifier clap-wrapper's Info.plist leaves out
+cp crates/fm1-plugin/wrap/FM-1-Tether.icns "$out/FM-1-Tether.app/Contents/Resources/Icon.icns"
+plist=$out/FM-1-Tether.app/Contents/Info.plist
+/usr/libexec/PlistBuddy -c 'Set :CFBundleIconFile Icon' -c 'Set :CFBundleName FM-1 Tether' \
+  -c 'Set :CFBundleIdentifier io.github.guryn.fm1-emu-tether.standalone' "$plist"
 sign "$out/FM-1-Tether.app"
 echo "built $clap, $out/FM-1-Tether.component, $out/FM-1-Tether.vst3 and $out/FM-1-Tether.app"
 

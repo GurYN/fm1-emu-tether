@@ -64,6 +64,7 @@ if (APPLE)
             BUNDLE_IDENTIFIER "io.github.guryn.fm1-emu-tether.standalone"
             BUNDLE_VERSION "${PROJECT_VERSION}"
             HOSTED_CLAP_NAME "FM-1 Tether"
+            MACOS_ICON "${CMAKE_CURRENT_LIST_DIR}/FM-1-Tether.icns"
             MACOS_EMBEDDED_CLAP_LOCATION "${FM1_CLAP}")
 endif ()
 
