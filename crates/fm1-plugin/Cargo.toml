@@ -28,6 +28,8 @@ serialport = { version = "4", default-features = false }
 tempfile = "3"
 # the firmware browser: its list and the packages, from the network
 ureq = "2"
+# the browser's pictures of the firmwares' screens (lossless WebP)
+image-webp = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 dispatch2 = "0.3"

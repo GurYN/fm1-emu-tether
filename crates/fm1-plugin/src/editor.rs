@@ -55,6 +55,8 @@ struct Ui {
     show_row: Option<usize>,
     /// the panel's colours the base picture was drawn in (a panel theme's name)
     theme: String,
+    /// the browser's card: the picture of the chosen firmware's screen (its id)
+    shot: Option<(String, egui::TextureHandle)>,
     /// the base picture is crate::panel_real's (the FM-1's own proportions)
     real: bool,
 }
@@ -93,6 +95,7 @@ impl Default for Ui {
             show_row: None,
             theme: String::new(),
             real: false,
+            shot: None,
         }
     }
 }
@@ -108,6 +111,7 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
     let build = |_: &egui::Context, ui: &mut Ui| {
         ui.tex = None;
         ui.grab = None;
+        ui.shot = None;
         ui.browse = false; // (a window opens at its own size, without the browser beside the panel)
     };
     let win = crate::hostwin::HostWin::new(params.editor_state.clone());
@@ -704,7 +708,24 @@ fn browser(ctx: &egui::Context, ui: &mut Ui, params: &Arc<Fm1Params>, link: &Arc
                     w.label(format!("· {}", if e.license.is_empty() { "see the repository" } else { &e.license }));
                     if !e.kind.is_empty() { w.label(format!("· {}", e.kind.join(", "))); }
                 });
-                egui::ScrollArea::vertical().id_salt("fw-about").max_height(90.0).show(w, |w| w.label(&e.about));
+                // its screen, where the page has a picture of it (asked when the firmware is chosen, then kept)
+                let pic = match catalog::shot(&e.id) {
+                    catalog::Shot::Here(px) => {
+                        if ui.shot.as_ref().is_none_or(|s| s.0 != e.id) {
+                            let img = egui::ColorImage::from_rgba_unmultiplied([catalog::SHOT_SIDE; 2], &px);
+                            ui.shot = Some((e.id.clone(), ctx.load_texture("fw-shot", img, egui::TextureOptions::LINEAR)));
+                        }
+                        ui.shot.as_ref().map(|s| s.1.id())
+                    }
+                    _ => None,
+                };
+                w.horizontal(|w| {
+                    if let Some(id) = pic {
+                        w.add(egui::Image::new((id, egui::vec2(96.0, 96.0))).corner_radius(4.0))
+                            .on_hover_text("Its screen, as the emulator drew it");
+                    }
+                    egui::ScrollArea::vertical().id_salt("fw-about").max_height(96.0).show(w, |w| w.add(egui::Label::new(&e.about).wrap()));
+                });
                 if let Some(mhz) = e.min_mhz.filter(|&mhz| u64::from(mhz) > clock) {
                     w.colored_label(egui::Color32::from_rgb(0xE0, 0xA0, 0x40),
                         format!("Seen to run from {mhz} MHz up: loading it raises the CPU clock from {clock} MHz"));

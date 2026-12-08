@@ -156,7 +156,8 @@ Locally, `SIGN_IDENTITY="Developer ID Application: …" tools/build_plugin.sh` t
   follows [the FM-1 Firmware Hub](https://thefirmwarehub.com/)'s), with a search, in a panel that opens
   beside the FM-1's: the window grows by its width. Choose one and
   **Fetch and load**: its package is fetched, kept in your Music folder's `fm1-emu/firmwares`, and
-  loaded. The list is read from the network at most once a day (or on **Refresh**) and kept
+  loaded. Its card shows the firmware's screen where the page has a picture of it (the emulator's
+  own, asked when the firmware is chosen and kept a week). The list is read from the network at most once a day (or on **Refresh**) and kept
   there too, so the firmwares already fetched load with no network.
 - **Panel** chooses between two drawings of the FM-1: **Large screen**, the emulator's own, with the
   screen at twice its size to be read, and **As the FM-1**, in the instrument's proportions (measured

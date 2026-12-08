@@ -18,6 +18,10 @@ use std::time::Duration;
 const LIST: &str = "https://joakimeriksson.github.io/fm1-emu/firmwares.json";
 /// who asks, as the Hub's rules for its list want it said
 const AGENT: &str = concat!("fm1-emu-tether/", env!("CARGO_PKG_VERSION"), " (+https://github.com/GurYN/fm1-emu-tether)");
+/// where the page keeps a picture of each firmware's screen, as the emulator drew it: <id>.webp, the LCD's 240 x 240
+const SHOTS: &str = "https://joakimeriksson.github.io/fm1-emu/shots/";
+/// a picture kept here is asked again after this long (a firmware's new version may look different)
+const SHOT_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
 const DAY: Duration = Duration::from_secs(24 * 3600);
 const MAX_LIST: usize = 8 << 20;
 /// The line the Hub's licence (CC BY 4.0) asks for where its list is shown.
@@ -210,6 +214,71 @@ fn keep(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     f.write_all(bytes).map_err(|e| e.to_string())?;
     f.persist(path).map_err(|e| e.error.to_string())?;
     Ok(())
+}
+
+/// A firmware's screen, for the browser's card.
+#[derive(Clone)]
+pub enum Shot {
+    /// being read (from the folder, or the network)
+    Wait,
+    /// the page has none, or it did not read
+    None,
+    /// 240 x 240, RGBA
+    Here(Arc<Vec<u8>>),
+}
+
+pub const SHOT_SIDE: usize = 240;
+
+/// The picture of the screen of the firmware `id`: kept in the folder's `shots`, asked of the page the first time
+/// it is wanted and again when the one kept is a week old. Does not block: [`Shot::Wait`] until a thread has it.
+pub fn shot(id: &str) -> Shot {
+    static SHOTS_HERE: OnceLock<Mutex<std::collections::HashMap<String, Shot>>> = OnceLock::new();
+    let all = SHOTS_HERE.get_or_init(Default::default);
+    if let Some(s) = all.lock().unwrap().get(id) {
+        return s.clone();
+    }
+    // (an id is a file's name here: only the plain ones)
+    if id.is_empty() || id.len() > 80 || !id.chars().all(|c| c.is_ascii_alphanumeric() || "_-".contains(c)) {
+        return Shot::None;
+    }
+    all.lock().unwrap().insert(id.to_owned(), Shot::Wait);
+    let id = id.to_owned();
+    std::thread::spawn(move || {
+        let file = dir().join("shots").join(format!("{id}.webp"));
+        let fresh = std::fs::metadata(&file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a < SHOT_AGE);
+        let kept = std::fs::read(&file).ok();
+        // (an empty file: the page had none when it was asked)
+        let bytes = match kept {
+            Some(b) if fresh => b,
+            kept => match get(&format!("{SHOTS}{id}.webp"), 1 << 20) {
+                Ok(b) => {
+                    let _ = keep(&file, &b);
+                    b
+                }
+                Err(e) => {
+                    if e.contains("404") {
+                        let _ = keep(&file, &[]);
+                    }
+                    kept.unwrap_or_default()
+                }
+            },
+        };
+        let shot = decode_shot(&bytes).map_or(Shot::None, |p| Shot::Here(Arc::new(p)));
+        all.lock().unwrap().insert(id, shot);
+    });
+    Shot::Wait
+}
+
+/// A WebP of the LCD's size as RGBA.
+fn decode_shot(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut d = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+    if d.dimensions() != (SHOT_SIDE as u32, SHOT_SIDE as u32) {
+        return None;
+    }
+    let alpha = d.has_alpha();
+    let mut px = vec![0; d.output_buffer_size()?];
+    d.read_image(&mut px).ok()?;
+    Some(if alpha { px } else { px.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect() })
 }
 
 /// The kinds the list's firmwares have, in order; none where the list does not say.
