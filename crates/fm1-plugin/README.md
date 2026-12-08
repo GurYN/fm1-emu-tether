@@ -211,7 +211,7 @@ The firmware, the protocol and its measurements are in
 it up:
 
 1. Build the Terminal in fm1-tether (`./build.sh`) and flash `app/build/tether.fwsc` to the
-   FM-1. Its screen shows `TERMINAL 7`.
+   FM-1. Its screen shows `TERMINAL 0.1.0`.
 2. Build and install this plugin (`tools/build_plugin.sh`, [above](#build-and-install-macos)).
 3. Copy fm1-tether's `profiles/tether-terminal.json` to
    `~/Library/Application Support/fm1-emu/controllers/`.
