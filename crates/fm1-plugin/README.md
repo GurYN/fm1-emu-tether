@@ -228,8 +228,10 @@ How it works:
 - **The firmware browser on the FM-1**: press OCT− and HOME together. SELECT turns through the
   list (OCT− and OCT+ a page), KNOB 1 changes the kind, PLAY fetches and loads the firmware, HOME
   goes back. REC shows the chosen firmware's screen in place of the list, its name under it (SELECT
-  still turns through the firmwares, a screen each); REC again is the list. The keys still play the
-  firmware that runs. An instance with no firmware shows the
+  still turns through the firmwares, a screen each); REC again is the list. EDIT finds: the keys type a word (the
+  page draws them with their letters; the last key takes a letter back) and the list is the
+  firmwares that have it; EDIT again and the keys play again. The keys play the firmware that runs
+  the rest of the time. An instance with no firmware shows the
   browser as soon as its track is selected. (A press of OCT− or HOME alone reaches the firmware
   0.12 s late: it waits for the other.)
 - In Logic Pro, leave input monitoring off on the tracks that are not selected.

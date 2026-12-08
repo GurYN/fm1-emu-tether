@@ -8,6 +8,10 @@
 //!   OCT-, OCT+                       a page up, a page down
 //!   KNOB 1                           the kind (where the list has kinds)
 //!   PLAY                             fetch the firmware if it is not here, and load it
+//!   EDIT                             find: the keys type a word (the page shows which key is which letter, the
+//!                                    last key takes a letter back) and the list is the firmwares that have it,
+//!                                    in their name, their maker's or what is said of them; EDIT again, the keys
+//!                                    play again and the word stays
 //!   HOME                             back to the firmware
 //!
 //!   REC                              the chosen firmware's screen (crate::catalog's picture of it, the LCD's own
@@ -35,7 +39,24 @@ const B_OCT_DOWN: u8 = 12;
 const B_OCT_UP: u8 = 13;
 const CC_ENC0: u8 = 20;
 const E_KNOB1: u8 = 3;
+const B_EDIT: u8 = 4;
 const B_REC: u8 = 11;
+/// the Terminal's keys: notes KEY0..KEY0 + 27 (F3..G5)
+const KEY0: u8 = 53;
+/// the longest word to find
+const FIND_MAX: usize = 16;
+
+/// What a key types while the page finds: the black keys, left to right, A to K; the white ones L to Z, and the last
+/// one takes a letter back (none). The page draws the keys with their letters.
+fn letter(key: u8) -> Option<char> {
+    let black = |k: u8| matches!((KEY0 + k) % 12, 1 | 3 | 6 | 8 | 10);
+    let before = (0..key).filter(|&k| black(k) == black(key)).count() as u8;
+    match black(key) {
+        true => Some((b'A' + before) as char),
+        false if before < 15 => Some((b'L' + before) as char),
+        false => None,
+    }
+}
 const ROWS: usize = 8;
 
 /// What the machine's thread does with a message of the panel's.
@@ -71,13 +92,19 @@ struct Inner {
     needs: u32,
     /// the page shows the chosen firmware's screen, not the list
     peek: bool,
+    /// the word the list's firmwares have
+    find: String,
+    /// the keys type the word
+    typing: bool,
+    /// the keys whose release is the browser's (bit: the key)
+    typed: u32,
 }
 
 impl Inner {
     fn found(&self, list: &[Entry]) -> Vec<usize> {
         let kinds = catalog::kinds(list);
         let kind = self.kind.checked_sub(1).and_then(|k| kinds.get(k));
-        (0..list.len()).filter(|&i| kind.is_none_or(|k| list[i].kind.contains(k))).collect()
+        (0..list.len()).filter(|&i| kind.is_none_or(|k| list[i].kind.contains(k)) && catalog::finds(&list[i], &self.find)).collect()
     }
 
     /// Start at the firmware that runs, once (the kind: every kind, so it is in the list shown).
@@ -99,8 +126,16 @@ impl Inner {
             B_HOME => {
                 self.open = false;
                 self.peek = false;
+                self.typing = false;
             }
-            B_REC => self.peek = !self.peek,
+            B_EDIT => {
+                self.typing = !self.typing;
+                self.peek = false;
+            }
+            B_REC => {
+                self.peek = !self.peek;
+                self.typing = false;
+            }
             B_OCT_DOWN => self.at = self.at.saturating_sub(ROWS),
             B_OCT_UP => self.at = (self.at + ROWS).min(n.saturating_sub(1)),
             B_PLAY if self.job.is_none() && self.load.is_none() && self.reply.is_none() => {
@@ -142,6 +177,8 @@ impl Menu {
         if !s.open {
             s.open = true;
             s.peek = false;
+            s.typing = false;
+            s.find.clear();
             catalog::open(false);
         }
     }
@@ -170,6 +207,8 @@ impl Menu {
                         s.swallow |= 1 << b | 1 << (h[1] - NOTE_BTN0);
                         s.open = true;
                         s.peek = false;
+                        s.typing = false;
+                        s.find.clear();
                         s.msg.clear();
                         if !std::mem::replace(&mut s.sought, true) {
                             s.seek = Some(params.firmware.lock().unwrap().name.clone());
@@ -196,6 +235,23 @@ impl Menu {
                     return Fed::default();
                 }
                 Fed { first: s.held.take().map(|h| h.0), pass: true }
+            }
+            // the keys while the page finds: letters
+            (0x90, None) if d2 > 0 && s.open && s.typing && (KEY0..KEY0 + 27).contains(&d1) => {
+                s.typed |= 1 << (d1 - KEY0);
+                match letter(d1 - KEY0) {
+                    Some(c) if s.find.len() < FIND_MAX => s.find.push(c),
+                    Some(_) => {}
+                    None => {
+                        s.find.pop();
+                    }
+                }
+                s.at = 0;
+                Fed::default()
+            }
+            (0x80 | 0x90, None) if (KEY0..KEY0 + 27).contains(&d1) && s.typed >> (d1 - KEY0) & 1 != 0 => {
+                s.typed &= !(1 << (d1 - KEY0));
+                Fed::default()
             }
             // the keys: in the order they were played with a press that waits. The heartbeat and MASTER: not the panel's
             (0x80 | 0x90, None) => Fed { first: s.held.take().map(|h| h.0), pass: true },
@@ -245,13 +301,13 @@ impl Menu {
             let c = catalog::state().lock().unwrap();
             (c.list.clone(), c.status.clone(), c.busy)
         };
-        let (kind_at, at, msg, peek) = {
+        let (kind_at, at, msg, peek, find, typing) = {
             let mut s = self.0.lock().unwrap();
             if !s.open {
                 return None;
             }
             s.settle(&list);
-            (s.kind, s.at, s.msg.clone(), s.peek)
+            (s.kind, s.at, s.msg.clone(), s.peek, s.find.clone(), s.typing)
         };
         const INK: u16 = 0xFFFF;
         const DIM: u16 = 0x8C71;
@@ -260,12 +316,17 @@ impl Menu {
         fb.fill(0);
         let kinds = catalog::kinds(&list);
         let kind = kind_at.checked_sub(1).and_then(|k| kinds.get(k));
-        let found: Vec<&Entry> = list.iter().filter(|e| kind.is_none_or(|k| e.kind.contains(k))).collect();
+        let found: Vec<&Entry> = list.iter().filter(|e| kind.is_none_or(|k| e.kind.contains(k)) && catalog::finds(e, &find)).collect();
         let at = at.min(found.len().saturating_sub(1));
         // the lights: the buttons that do something here (the panel's ids: OCT- 0, OCT+ 1, HOME 8, PLAY 12, REC 13)
         let mut leds = [0.0; 41];
-        for id in [0, 1, 8, 12, 13] {
+        for id in [0, 1, 6, 8, 12, 13] {
             leds[id] = tether_host::LED_FULL;
+        }
+        if typing {
+            // (the keys type: lit at the middle level, the one that takes a letter back fully)
+            leds[14..41].fill(tether_host::LED_FULL * 0.12);
+            leds[40] = tether_host::LED_FULL;
         }
         // REC: the chosen firmware's screen (asked of the page only now), while nothing is being said
         if let (true, true, Some(e)) = (peek, msg.is_empty(), found.get(at)) {
@@ -291,13 +352,19 @@ impl Menu {
         if !kinds.is_empty() {
             text(fb, 4, 24, &format!("< {} >", kind.map_or("every kind", |k| k.as_str())), 1, WARM);
         }
+        if typing || !find.is_empty() {
+            let word = format!("Find: {find}{}", if typing { "_" } else { "" });
+            text(fb, 236 - 6 * word.len() as i32, 24, &word, 1, INK);
+        }
         rect(fb, 0, 36, 240, 1, DIM);
         if found.is_empty() {
-            let why = if busy || list.is_empty() && status.is_empty() { "Reading the list..." } else if list.is_empty() { "No list: no network?" } else { "None of this kind" };
-            text(fb, 4, 100, why, 1, DIM);
+            let why = if busy || list.is_empty() && status.is_empty() { "Reading the list..." } else if list.is_empty() { "No list: no network?" } else if !find.is_empty() { "None has this word" } else { "None of this kind" };
+            text(fb, 4, 70, why, 1, DIM);
         }
-        let top = at.saturating_sub(ROWS / 2).min(found.len().saturating_sub(ROWS));
-        for (row, e) in found.iter().enumerate().skip(top).take(ROWS) {
+        // (while the keys type, the keys' letters take the place of the list's last rows)
+        let rows = if typing { 4 } else { ROWS };
+        let top = at.saturating_sub(rows / 2).min(found.len().saturating_sub(rows));
+        for (row, e) in found.iter().enumerate().skip(top).take(rows) {
             let y = 42 + (row - top) as i32 * 18;
             if row == at {
                 rect(fb, 0, y - 2, 240, 18, BAR);
@@ -313,12 +380,31 @@ impl Menu {
             }
             text(fb, 20, y, &e.name.chars().take(18).collect::<String>(), 2, ink);
         }
+        if typing {
+            // the keys as they are on the FM-1, each with what it types
+            rect(fb, 0, 116, 240, 1, DIM);
+            let mut white = 0;
+            for key in 0..27u8 {
+                let is_black = matches!((KEY0 + key) % 12, 1 | 3 | 6 | 8 | 10);
+                // (a black key sits after the white keys before it, between two of them)
+                let (x, y) = if is_black { (white * 15 - 7, 122) } else { (white * 15, 154) };
+                rect(fb, x + 1, y, 13, 28, if is_black { BAR } else { 0x2945 });
+                match letter(key) {
+                    Some(c) => text(fb, x + 5, y + 11, &c.to_string(), 1, INK),
+                    None => text(fb, x + 5, y + 11, "<", 1, WARM),
+                }
+                if !is_black { white += 1 }
+            }
+        }
         rect(fb, 0, 188, 240, 1, DIM);
         if let Some(e) = found.get(at) {
             text(fb, 4, 194, &format!("{} by {}", e.version, e.author).chars().take(39).collect::<String>(), 1, INK);
         }
-        if msg.is_empty() {
-            text(fb, 4, 210, "SELECT: list   KNOB 1: kind", 1, DIM);
+        if msg.is_empty() && typing {
+            text(fb, 4, 210, "Keys: letters   last key: back one", 1, DIM);
+            text(fb, 4, 224, "EDIT: done   PLAY: load", 1, DIM);
+        } else if msg.is_empty() {
+            text(fb, 4, 210, "SELECT: list  KNOB 1: kind  EDIT: find", 1, DIM);
             text(fb, 4, 224, "PLAY: load  REC: screen  HOME: back", 1, DIM);
         } else {
             for (i, line) in msg.chars().take(78).collect::<Vec<_>>().chunks(39).enumerate() {
@@ -430,5 +516,19 @@ mod tests {
         m.0.lock().unwrap().open = true;
         let leds = m.draw(&mut fb).unwrap();
         assert!(fb.iter().any(|&p| p != 0) && leds[8] > 0.0 && leds[2] == 0.0);
+    }
+}
+
+#[cfg(test)]
+mod find {
+    #[test]
+    fn letters() {
+        let all: String = (0..27).filter_map(super::letter).collect();
+        let mut sorted: Vec<char> = all.chars().collect();
+        sorted.sort();
+        assert_eq!(sorted.iter().collect::<String>(), "ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+        assert_eq!(super::letter(26), None);
+        assert_eq!(super::letter(1), Some('A')); // F#3, the first black key
+        assert_eq!(super::letter(0), Some('L')); // F3, the first white key
     }
 }
