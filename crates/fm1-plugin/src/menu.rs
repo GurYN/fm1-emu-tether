@@ -10,8 +10,9 @@
 //!   PLAY                             fetch the firmware if it is not here, and load it
 //!   HOME                             back to the firmware
 //!
-//! When the list rests on a firmware for [`PEEK`], the page shows that firmware's screen (crate::catalog's picture
-//! of it, the LCD's own size), with its name under it; the next turn or press is back in the list.
+//!   REC                              the chosen firmware's screen (crate::catalog's picture of it, the LCD's own
+//!                                    size) in place of the list, its name under it; REC again, the list. SELECT
+//!                                    turns through the firmwares there too, a screen each
 //!
 //! The machine's thread gives it the panel's MIDI ([`Menu::feed`], [`Menu::tick`]) and takes the load it asks for
 //! ([`Menu::take_load`]); the bridge's thread draws it in place of the firmware's screen ([`Menu::draw`]). The list
@@ -34,9 +35,8 @@ const B_OCT_DOWN: u8 = 12;
 const B_OCT_UP: u8 = 13;
 const CC_ENC0: u8 = 20;
 const E_KNOB1: u8 = 3;
+const B_REC: u8 = 11;
 const ROWS: usize = 8;
-/// how long the list rests on a firmware before the page shows its screen
-const PEEK: Duration = Duration::from_millis(800);
 
 /// What the machine's thread does with a message of the panel's.
 #[derive(Debug, PartialEq, Eq, Default)]
@@ -69,8 +69,8 @@ struct Inner {
     sought: bool,
     /// the clock (MHz) the firmware being loaded was seen to need
     needs: u32,
-    /// where the list rests (the kind, the row), and since when
-    rest: Option<((usize, usize), Instant)>,
+    /// the page shows the chosen firmware's screen, not the list
+    peek: bool,
 }
 
 impl Inner {
@@ -96,7 +96,11 @@ impl Inner {
         self.settle(&list);
         let n = self.found(&list).len();
         match b {
-            B_HOME => self.open = false,
+            B_HOME => {
+                self.open = false;
+                self.peek = false;
+            }
+            B_REC => self.peek = !self.peek,
             B_OCT_DOWN => self.at = self.at.saturating_sub(ROWS),
             B_OCT_UP => self.at = (self.at + ROWS).min(n.saturating_sub(1)),
             B_PLAY if self.job.is_none() && self.load.is_none() && self.reply.is_none() => {
@@ -137,6 +141,7 @@ impl Menu {
         let mut s = self.0.lock().unwrap();
         if !s.open {
             s.open = true;
+            s.peek = false;
             catalog::open(false);
         }
     }
@@ -164,6 +169,7 @@ impl Menu {
                     Some((h, t)) if h[1] != d1 && t.elapsed() < CHORD => {
                         s.swallow |= 1 << b | 1 << (h[1] - NOTE_BTN0);
                         s.open = true;
+                        s.peek = false;
                         s.msg.clear();
                         if !std::mem::replace(&mut s.sought, true) {
                             s.seek = Some(params.firmware.lock().unwrap().name.clone());
@@ -239,19 +245,14 @@ impl Menu {
             let c = catalog::state().lock().unwrap();
             (c.list.clone(), c.status.clone(), c.busy)
         };
-        let (kind_at, at, msg) = {
+        let (kind_at, at, msg, peek) = {
             let mut s = self.0.lock().unwrap();
             if !s.open {
                 return None;
             }
             s.settle(&list);
-            let here = (s.kind, s.at);
-            if s.rest.is_none_or(|r| r.0 != here) {
-                s.rest = Some((here, Instant::now()));
-            }
-            (s.kind, s.at, s.msg.clone())
+            (s.kind, s.at, s.msg.clone(), s.peek)
         };
-        let rested = self.0.lock().unwrap().rest.is_some_and(|r| r.1.elapsed() >= PEEK);
         const INK: u16 = 0xFFFF;
         const DIM: u16 = 0x8C71;
         const BAR: u16 = 0x0339;
@@ -261,23 +262,28 @@ impl Menu {
         let kind = kind_at.checked_sub(1).and_then(|k| kinds.get(k));
         let found: Vec<&Entry> = list.iter().filter(|e| kind.is_none_or(|k| e.kind.contains(k))).collect();
         let at = at.min(found.len().saturating_sub(1));
-        // the lights: the buttons that do something here (the panel's ids: OCT- 0, OCT+ 1, HOME 8, PLAY 12)
+        // the lights: the buttons that do something here (the panel's ids: OCT- 0, OCT+ 1, HOME 8, PLAY 12, REC 13)
         let mut leds = [0.0; 41];
-        for id in [0, 1, 8, 12] {
+        for id in [0, 1, 8, 12, 13] {
             leds[id] = tether_host::LED_FULL;
         }
-        // the list rests on a firmware, and nothing is being said: its screen (asked of the page only now)
-        if let (true, true, Some(e)) = (rested, msg.is_empty(), found.get(at)) {
-            if let catalog::Shot::Here(px) = catalog::shot(&e.id) {
-                for (o, p) in fb.iter_mut().zip(px.chunks_exact(4)) {
-                    *o = (p[0] as u16 >> 3) << 11 | (p[1] as u16 >> 2) << 5 | p[2] as u16 >> 3;
+        // REC: the chosen firmware's screen (asked of the page only now), while nothing is being said
+        if let (true, true, Some(e)) = (peek, msg.is_empty(), found.get(at)) {
+            match catalog::shot(&e.id) {
+                catalog::Shot::Here(px) => {
+                    for (o, p) in fb.iter_mut().zip(px.chunks_exact(4)) {
+                        *o = (p[0] as u16 >> 3) << 11 | (p[1] as u16 >> 2) << 5 | p[2] as u16 >> 3;
+                    }
                 }
-                rect(fb, 0, 226, 240, 14, 0);
-                let name: String = e.name.chars().take(26).collect();
-                text(fb, 4, 230, &name, 1, INK);
-                text(fb, 236 - 6 * 10, 230, "PLAY: load", 1, DIM);
-                return Some(leds);
+                shot => {
+                    let said = if matches!(shot, catalog::Shot::Wait) { "Reading its screen..." } else { "No picture of its screen" };
+                    text(fb, 120 - 3 * said.len() as i32, 110, said, 1, DIM);
+                }
             }
+            rect(fb, 0, 226, 240, 14, 0);
+            text(fb, 4, 230, &e.name.chars().take(20).collect::<String>(), 1, INK);
+            text(fb, 236 - 6 * 18, 230, "PLAY load REC list", 1, DIM);
+            return Some(leds);
         }
         text(fb, 4, 4, "Firmwares", 2, INK);
         let count = if found.is_empty() { String::new() } else { format!("{}/{}", at + 1, found.len()) };
@@ -313,7 +319,7 @@ impl Menu {
         }
         if msg.is_empty() {
             text(fb, 4, 210, "SELECT: list   KNOB 1: kind", 1, DIM);
-            text(fb, 4, 224, "PLAY: load     HOME: back", 1, DIM);
+            text(fb, 4, 224, "PLAY: load  REC: screen  HOME: back", 1, DIM);
         } else {
             for (i, line) in msg.chars().take(78).collect::<Vec<_>>().chunks(39).enumerate() {
                 text(fb, 4, 210 + 14 * i as i32, &line.iter().collect::<String>(), 1, WARM);
