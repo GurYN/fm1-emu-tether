@@ -23,7 +23,7 @@ pub struct HostWin {
 
 impl HostWin {
     pub fn new(state: Arc<EguiState>) -> Arc<Self> {
-        let base = state.size();
+        let base = crate::editor::BASE;
         Arc::new(HostWin { parent: AtomicUsize::new(0), context: Mutex::new(None), state, base })
     }
 
@@ -178,6 +178,8 @@ impl Drop for Open {
     fn drop(&mut self) {
         self.win.parent.store(0, Ordering::Relaxed);
         *self.win.context.lock().unwrap() = None;
+        // (closed with the browser open: the next window is not that wide)
+        self.win.set_size(self.win.base);
     }
 }
 
@@ -195,6 +197,11 @@ impl Editor for Wrapped {
     }
 
     fn size(&self) -> (u32, u32) {
+        // a host asks the size before it opens the window: the first size then, whatever the last window's was or
+        // the project kept
+        if self.win.context.lock().unwrap().is_none() {
+            return self.win.base;
+        }
         self.inner.size()
     }
 
