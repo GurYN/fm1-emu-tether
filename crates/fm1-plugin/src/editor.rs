@@ -4,7 +4,7 @@
 //! that is the host's "Master" parameter), and a bar to load a firmware package.
 
 use crate::engine::Cmd;
-use crate::{map, panel, panel_smk, Clock, Fm1Params, Lead, Link};
+use crate::{map, panel, panel_real, panel_smk, Clock, Fm1Params, Lead, Link};
 use fm1_map::{KeysMode, Profile, Target};
 use fm1_soc::Board;
 use nih_plug::prelude::*;
@@ -55,6 +55,8 @@ struct Ui {
     show_row: Option<usize>,
     /// the panel's colours the base picture was drawn in (a panel theme's name)
     theme: String,
+    /// the base picture is crate::panel_real's (the FM-1's own proportions)
+    real: bool,
 }
 
 impl Default for Ui {
@@ -90,6 +92,7 @@ impl Default for Ui {
             kind: None,
             show_row: None,
             theme: String::new(),
+            real: false,
         }
     }
 }
@@ -137,14 +140,22 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
             (v.lcd.clone(), v.leds, v.pads, v.board, v.booted, v.halted, v.speed, v.late)
         };
         let theme = map::theme();
-        if board != ui.board || ui.base.is_empty() || theme != ui.theme {
+        let real = map::real() && board != Board::Smk37;
+        if board != ui.board || ui.base.is_empty() || theme != ui.theme || real != ui.real {
             ui.board = board;
             ui.theme = theme;
-            ui.base = if board == Board::Smk37 { panel_smk::base() } else { panel::base(panel::Theme::by_name(&ui.theme)) };
+            ui.real = real;
+            ui.base = if board == Board::Smk37 {
+                panel_smk::base()
+            } else if real {
+                panel_real::base(panel::Theme::by_name(&ui.theme))
+            } else {
+                panel::base(panel::Theme::by_name(&ui.theme))
+            };
             ui.buf = vec![0; ui.base.len()];
         }
         let smk = board == Board::Smk37;
-        let (w, h) = if smk { (panel_smk::W, panel_smk::H) } else { (panel::W, panel::H) };
+        let (w, h) = if smk { (panel_smk::W, panel_smk::H) } else if real { (panel_real::W, panel_real::H) } else { (panel::W, panel::H) };
 
         egui::TopBottomPanel::top("bar").show(ctx, |bar| {
             bar.horizontal_wrapped(|bar| {
@@ -295,6 +306,11 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
                     ui.profiles = fm1_map::all_profiles().0;
                 }
                 if !smk {
+                    bar.label("Panel").on_hover_text("The FM-1 as it is, or with its screen drawn large to be read: kept for every project");
+                    egui::ComboBox::from_id_salt("panel").width(110.0).selected_text(if ui.real { "As the FM-1" } else { "Large screen" }).show_ui(bar, |menu| {
+                        if menu.selectable_label(!ui.real, "Large screen").clicked() { map::set_real(false); }
+                        if menu.selectable_label(ui.real, "As the FM-1").clicked() { map::set_real(true); }
+                    });
                     bar.label("Colour").on_hover_text("The panel's colours, as your own FM-1's: kept for every project");
                     let name = panel::THEMES.iter().find(|t| t.0 == ui.theme).map_or("", |t| t.1);
                     egui::ComboBox::from_id_salt("theme").width(130.0).selected_text(name).show_ui(bar, |menu| {
@@ -353,7 +369,7 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
             if pressed && resp.hovered() {
                 if let Some(p) = pos {
                     let (x, y) = at(p);
-                    let ctl = hit(smk, x, y);
+                    let ctl = hit(smk, real, x, y);
                     let mut g = Grab { ctl, last_y: y, acc: 0.0, held: -1 };
                     let learn_target = if ui.learn_mode && !smk { map::target_of_hit(ctl) } else { None };
                     if let Some(t) = learn_target {
@@ -377,7 +393,7 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
                 let (x, y) = at(p);
                 let keys = if smk { 0..NKEY } else { 14..41 };
                 if (100..200).contains(&g.ctl) && keys.contains(&g.held) {
-                    let h = hit(smk, x, y);
+                    let h = hit(smk, real, x, y);
                     if keys.contains(&(h - 100)) && h - 100 != g.held {
                         let old = g.held;
                         g.held = h - 100;
@@ -428,7 +444,7 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
             if scroll != 0.0 && resp.hovered() {
                 if let Some(p) = pos {
                     let (x, y) = at(p);
-                    let h = hit(smk, x, y);
+                    let h = hit(smk, real, x, y);
                     if smk && (300..304).contains(&h) {
                         let i = 16 + (h - 300) as usize;
                         analog(ui, &link, i, (ui.analog[i] as f32 + scroll * 2.0).clamp(0.0, 1023.0) as u16);
@@ -476,10 +492,14 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
                     leds: &leds,
                     turning: &std::array::from_fn(|i| ui.turning[i]),
                 };
-                panel::draw(&mut ui.buf, &ui.base, &st, panel::Theme::by_name(&ui.theme));
+                if real {
+                    panel_real::draw(&mut ui.buf, &ui.base, &st, panel::Theme::by_name(&ui.theme));
+                } else {
+                    panel::draw(&mut ui.buf, &ui.base, &st, panel::Theme::by_name(&ui.theme));
+                }
                 if ui.labels {
                     if let Some(p) = &ui.map_profile {
-                        crate::labels::draw(&mut ui.buf, p, learning);
+                        if real { panel_real::labels(&mut ui.buf, p, learning); } else { crate::labels::draw(&mut ui.buf, p, learning); }
                     }
                 }
             }
@@ -774,7 +794,7 @@ fn file_job(action: FileAction, mut path: std::path::PathBuf, params: Arc<Fm1Par
 /// fm1-web's `panel_hit` codes: -1 nothing, 0..6 an encoder (FM-1; SMK-37 0..7 K1..K8), 7 the
 /// FM-1's pot, 100 + id a button or key, SMK-37: 200 + p a pad, 300 + f a fader, 400 / 401 the
 /// pitch / mod wheel.
-fn hit(smk: bool, x: f32, y: f32) -> i32 {
+fn hit(smk: bool, real: bool, x: f32, y: f32) -> i32 {
     if smk {
         return match panel_smk::hit(x, y) {
             Some(panel_smk::Ctl::Enc(i)) => i as i32,
@@ -786,7 +806,7 @@ fn hit(smk: bool, x: f32, y: f32) -> i32 {
             None => -1,
         };
     }
-    match panel::hit(x, y) {
+    match if real { panel_real::hit(x, y) } else { panel::hit(x, y) } {
         Some(panel::Ctl::Enc(i)) => i as i32,
         Some(panel::Ctl::Pot) => 7,
         Some(panel::Ctl::Btn(id)) | Some(panel::Ctl::Key(id)) => 100 + id as i32,

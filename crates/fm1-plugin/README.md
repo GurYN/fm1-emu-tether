@@ -158,6 +158,9 @@ Locally, `SIGN_IDENTITY="Developer ID Application: …" tools/build_plugin.sh` t
   **Fetch and load**: its package is fetched, kept in your Music folder's `fm1-emu/firmwares`, and
   loaded. The list is read from the network at most once a day (or on **Refresh**) and kept
   there too, so the firmwares already fetched load with no network.
+- **Panel** chooses between two drawings of the FM-1: **Large screen**, the emulator's own, with the
+  screen at twice its size to be read, and **As the FM-1**, in the instrument's proportions (measured
+  on a straight-on picture of one). It is kept for every project.
 - **Colour** gives the panel the colours of your own FM-1 (grey, cool gray, black, orange, black and
   green, purple, white and blue). It is kept for every project.
 - **Export save…** captures the running firmware and its latest flash changes as a `.fm1save`.

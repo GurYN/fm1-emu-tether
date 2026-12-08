@@ -88,6 +88,30 @@ pub fn theme() -> String {
     theme_now().lock().unwrap().clone()
 }
 
+/// The file that remembers which of the FM-1's two panels is shown: "real" for crate::panel_real's.
+fn real_now() -> &'static std::sync::atomic::AtomicBool {
+    static NOW: std::sync::OnceLock<std::sync::atomic::AtomicBool> = std::sync::OnceLock::new();
+    NOW.get_or_init(|| {
+        let kept = theme_file().and_then(|f| std::fs::read_to_string(f.with_file_name("plugin-panel.txt")).ok()).unwrap_or_default();
+        std::sync::atomic::AtomicBool::new(kept.trim() == "real")
+    })
+}
+
+/// The FM-1's panel in the instrument's own proportions (crate::panel_real), not the one with the large screen.
+pub fn real() -> bool {
+    real_now().load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_real(real: bool) {
+    real_now().store(real, std::sync::atomic::Ordering::Relaxed);
+    if let Some(f) = theme_file().map(|f| f.with_file_name("plugin-panel.txt")) {
+        if let Some(d) = f.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::write(f, if real { "real" } else { "large" });
+    }
+}
+
 pub fn set_theme(name: &str) {
     *theme_now().lock().unwrap() = name.to_owned();
     if let Some(f) = theme_file() {

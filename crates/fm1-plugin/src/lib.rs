@@ -32,6 +32,7 @@ mod panel;
 #[path = "../../fm1-live/src/panel_smk.rs"]
 #[allow(dead_code)]
 mod panel_smk;
+mod panel_real;
 
 use engine::{Cmd, Midi, Shared, View, RATE};
 
