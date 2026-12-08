@@ -1,6 +1,6 @@
 // Local AU bundle smoke test without installing plugins or changing the AU registry.
 // clang++ -std=c++17 tools/check_plugin_au.cpp -framework AudioToolbox -framework CoreFoundation -o /tmp/fm1-check-au
-// /tmp/fm1-check-au /absolute/path/to/FM-1.component
+// /tmp/fm1-check-au /absolute/path/to/FM-1-Tether.component
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <cmath>
@@ -12,7 +12,7 @@ static void check(OSStatus status, const char* action) {
     if (status != noErr) throw std::runtime_error(std::string(action) + ": " + std::to_string(status));
 }
 int main(int argc, char** argv) {
-    if (argc != 2) { std::cerr << "usage: check_plugin_au /path/to/FM-1.component\n"; return 2; }
+    if (argc != 2) { std::cerr << "usage: check_plugin_au /path/to/FM-1-Tether.component\n"; return 2; }
     try {
         auto url = CFURLCreateFromFileSystemRepresentation(nullptr, reinterpret_cast<const UInt8*>(argv[1]), std::strlen(argv[1]), true);
         auto bundle = CFBundleCreate(nullptr, url);
@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
         auto factoryName = static_cast<CFStringRef>(CFDictionaryGetValue(component, CFSTR("factoryFunction")));
         auto factory = reinterpret_cast<AudioComponentFactoryFunction>(CFBundleGetFunctionPointerForName(bundle, factoryName));
         if (!factory) throw std::runtime_error("AU factory function is missing");
-        AudioComponentDescription description { kAudioUnitType_MusicDevice, 'Fm1s', 'Fm1e', 0, 0 };
+        AudioComponentDescription description { kAudioUnitType_MusicDevice, 'Fm1t', 'Teth', 0, 0 };
         // AudioComponentRegister registers only in this process, unlike installation/auval.
         auto registration = AudioComponentRegister(&description, CFSTR("fm1-emu: local save test"), 256, factory);
         if (!registration) throw std::runtime_error("could not register local AU factory");

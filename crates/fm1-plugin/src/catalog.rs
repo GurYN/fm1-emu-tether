@@ -17,7 +17,7 @@ use std::time::Duration;
 
 const LIST: &str = "https://joakimeriksson.github.io/fm1-emu/firmwares.json";
 /// who asks, as the Hub's rules for its list want it said
-const AGENT: &str = concat!("fm1-emu-plugin/", env!("CARGO_PKG_VERSION"), " (+https://github.com/joakimeriksson/fm1-emu)");
+const AGENT: &str = concat!("fm1-emu-tether/", env!("CARGO_PKG_VERSION"), " (+https://github.com/GurYN/fm1-emu-tether)");
 const DAY: Duration = Duration::from_secs(24 * 3600);
 const MAX_LIST: usize = 8 << 20;
 /// The line the Hub's licence (CC BY 4.0) asks for where its list is shown.

@@ -1,4 +1,23 @@
-# FM-1 as a plugin (AU, VST3, CLAP)
+# FM-1 Tether: the FM-1 as a plugin (AU, VST3, CLAP)
+
+> This is the plugin of [fm1-emu](https://github.com/joakimeriksson/fm1-emu) by Joakim Eriksson
+> (MIT), as changed in the fork [fm1-emu-tether](https://github.com/GurYN/fm1-emu-tether). It adds
+> [a real FM-1 as the panel](#a-real-fm-1-as-the-panel-tether), with the
+> [TETHER Terminal](https://github.com/GurYN/fm1-tether) firmware in the FM-1, and a firmware
+> browser.
+>
+> It has its own name and identity, so it installs beside the original and a DAW lists both:
+>
+> | | The original | This fork |
+> |---|---|---|
+> | Name in the DAW | FM-1, by fm1-emu | **FM-1 Tether**, by fm1-emu-tether |
+> | Files | `FM-1.component`, `.vst3`, `.clap` | `FM-1-Tether.component`, `.vst3`, `.clap`, `.app` |
+> | AU codes | `aumu Fm1s Fm1e` | `aumu Fm1t Teth` |
+> | CLAP id | `io.github.joakimeriksson.fm1-emu` | `io.github.guryn.fm1-emu-tether` |
+>
+> A DAW project made with one does not open in the other; move a setup between them with
+> **Export save…** and **Load firmware / save…** (`.fm1save`). The two share their folders:
+> the controller profiles and `fm1-emu` in the Music folder.
 
 The emulator as an instrument in a DAW: load a firmware package (`.fwsc`) or a shared setup (`.fm1save`) in the plugin’s
 window, play it from the host's MIDI, and play its panel with the mouse. It's the same panel as
@@ -32,7 +51,7 @@ tools/build_plugin.sh
 You need Rust, CMake and Ninja (`brew install cmake ninja`). The script builds the CLAP, then the
 AU and the VST3 (clap-wrapper downloads the SDKs it needs on the first run). It signs them ad hoc,
 installs them in `~/Library/Audio/Plug-Ins/{Components,VST3,CLAP}` and runs Apple's AU validator
-(`auval -v aumu Fm1s Fm1e`). Add `NO_INSTALL=1` to only build them, into `target/plugin/`.
+(`auval -v aumu Fm1t Teth`). Add `NO_INSTALL=1` to only build them, into `target/plugin/`.
 `UNIVERSAL=1` builds them for Apple silicon and Intel Macs at once, as the release does; it needs
 both Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`).
 
@@ -48,8 +67,8 @@ cd target/plugin
 XCODE_VERSION=16.0 cmake -S build/cpm/vst3sdk -B vst3sdk-build -G Ninja -DXCODE_VERSION=16.0 \
   -DCMAKE_BUILD_TYPE=Release -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF
 cmake --build vst3sdk-build --target validator editorhost
-vst3sdk-build/bin/Release/validator ~/Library/Audio/Plug-Ins/VST3/FM-1.vst3   # 47 tests pass
-open vst3sdk-build/bin/Release/editorhost.app --args ~/Library/Audio/Plug-Ins/VST3/FM-1.vst3
+vst3sdk-build/bin/Release/validator ~/Library/Audio/Plug-Ins/VST3/FM-1-Tether.vst3   # 47 tests pass
+open vst3sdk-build/bin/Release/editorhost.app --args ~/Library/Audio/Plug-Ins/VST3/FM-1-Tether.vst3
 ```
 
 An ad hoc signature is enough on the Mac that built the plugin. To give it to others, it has to be
@@ -69,18 +88,18 @@ winget install Rustlang.Rustup Kitware.CMake Git.Git
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 ```
 
-The script builds the CLAP (the cdylib, `fm1_plugin.dll`, is `FM-1.clap`), then the VST3 around
+The script builds the CLAP (the cdylib, `fm1_plugin.dll`, is `FM-1-Tether.clap`), then the VST3 around
 it with clap-wrapper (CMake picks the newest Visual Studio it finds, the Build Tools included, so
 no vcvars is needed; the SDKs are downloaded on the first run). It installs both in the per-user plugin folders, no administrator
-needed: `%LOCALAPPDATA%\Programs\Common\VST3\FM-1.vst3` and `…\Common\CLAP\FM-1.clap`. Set
+needed: `%LOCALAPPDATA%\Programs\Common\VST3\FM-1-Tether.vst3` and `…\Common\CLAP\FM-1-Tether.clap`. Set
 `$env:NO_INSTALL = 1` to only build them, into `target\plugin\`.
 
 Unlike the macOS bundles, the Windows VST3 doesn't carry the CLAP: when a host loads it, it
-loads `FM-1.clap` from a CLAP folder (`C:\Program Files\Common Files\CLAP`,
+loads `FM-1-Tether.clap` from a CLAP folder (`C:\Program Files\Common Files\CLAP`,
 `%LOCALAPPDATA%\Programs\Common\CLAP`, or a folder in `CLAP_PATH`). So the two files go
 together, and a VST3 host needs the CLAP installed even if it doesn't host CLAPs itself. A DAW
-that doesn't scan the per-user VST3 folder gets `FM-1.vst3` in
-`C:\Program Files\Common Files\VST3` instead (and `FM-1.clap` in `…\Common Files\CLAP`), or its
+that doesn't scan the per-user VST3 folder gets `FM-1-Tether.vst3` in
+`C:\Program Files\Common Files\VST3` instead (and `FM-1-Tether.clap` in `…\Common Files\CLAP`), or its
 settings get the per-user folder added to the plugin paths.
 
 **Steinberg's validator** is built from the SDK that clap-wrapper downloaded, and `CLAP_PATH`
@@ -91,7 +110,7 @@ cmake -S target\plugin\build\cpm\vst3sdk -B target\plugin\vst3sdk-build -A x64 `
   -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF -DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=ON
 cmake --build target\plugin\vst3sdk-build --config Release --target validator
 $env:CLAP_PATH = "$PWD\target\plugin"
-target\plugin\vst3sdk-build\bin\Release\validator.exe target\plugin\FM-1.vst3   # 47 tests pass
+target\plugin\vst3sdk-build\bin\Release\validator.exe target\plugin\FM-1-Tether.vst3   # 47 tests pass
 ```
 
 The build is not code-signed; Windows hosts load unsigned plugins. REAPER and Waveform scan the
@@ -170,12 +189,24 @@ Locally, `SIGN_IDENTITY="Developer ID Application: …" tools/build_plugin.sh` t
 
 Work in progress, macOS only so far. An FM-1 running the
 [TETHER Terminal](https://github.com/GurYN/fm1-tether) firmware becomes the panel, the screen and
-the lights of the plugin: one FM-1 on the desk, one firmware per track, and the hardware shows the
-firmware of the selected track.
+the lights of the plugin: one FM-1 on the desk, one firmware per track, and the hardware behaves
+as if the firmware of the selected track were installed in it. The sound stays on the computer.
 
-- Flash the Terminal to the FM-1, copy its `profiles/tether-terminal.json` to
-  `~/Library/Application Support/fm1-emu/controllers/`, and choose the controller profile
-  **TETHER Terminal** in each instance.
+The firmware, the protocol and its measurements are in
+[fm1-tether](https://github.com/GurYN/fm1-tether); this plugin is the computer's half. To set
+it up:
+
+1. Build the Terminal in fm1-tether (`./build.sh`) and flash `app/build/tether.fwsc` to the
+   FM-1. Its screen shows `TERMINAL 7`.
+2. Build and install this plugin (`tools/build_plugin.sh`, [above](#build-and-install-macos)).
+3. Copy fm1-tether's `profiles/tether-terminal.json` to
+   `~/Library/Application Support/fm1-emu/controllers/`.
+4. In the DAW, put **FM-1 Tether** on a track and choose the controller profile
+   **TETHER Terminal** in it. Select the track: the FM-1 shows the firmware browser, or the
+   firmware the instance runs.
+
+How it works:
+
 - **The panel** comes through the host as MIDI on channel 16, so the instance on the selected
   track gets it.
 - **The screen and the lights** go straight from the plugin to the FM-1: the plugin opens the
@@ -195,10 +226,16 @@ firmware of the selected track.
 - In Logic Pro, leave input monitoring off on the tracks that are not selected.
 - The bridge logs to `fm1-tether.log` in the process's temporary folder.
 
-To build this branch, keep a checkout of fm1-tether beside fm1-emu: the plugin takes its
-`tether-host` crate from there.
+To build the plugin, keep a checkout of fm1-tether beside this repository, in a folder named
+`fm1-tether`: the plugin takes its `tether-host` crate from there (`../fm1-tether/host`).
 
-`tools/build_plugin.sh` also builds **FM-1.app**, the plugin as a standalone application
+```
+projects/
+  fm1-emu-tether/
+  fm1-tether/
+```
+
+`tools/build_plugin.sh` also builds **FM-1-Tether.app**, the plugin as a standalone application
 (clap-wrapper's), and installs it in `~/Applications`. It needs Xcode, not only the command line
 tools.
 
@@ -278,7 +315,7 @@ project state without installing it:
 
 ```sh
 clang++ -std=c++17 tools/check_plugin_au.cpp -framework AudioToolbox -framework CoreFoundation -o /tmp/fm1-check-au
-/tmp/fm1-check-au "$PWD/target/plugin/FM-1.component"
+/tmp/fm1-check-au "$PWD/target/plugin/FM-1-Tether.component"
 ```
 
 This checks the AU API; the new file dialogs still need an interactive DAW check.

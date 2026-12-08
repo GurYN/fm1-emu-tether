@@ -1,3 +1,29 @@
+# fm1-emu-tether: the FM-1 emulator, with a real FM-1 as its terminal
+
+> **This is a fork of [fm1-emu](https://github.com/joakimeriksson/fm1-emu) by Joakim Eriksson** (MIT).
+> The emulator, the page, the plugin and nearly everything below are his work and his
+> contributors'; go there for the emulator itself, its page and its releases.
+>
+> This fork changes the plugin (`crates/fm1-plugin`), which it builds as **FM-1 Tether**, an
+> instrument that installs beside the original **FM-1** plugin:
+>
+> | | |
+> |---|---|
+> | **A real FM-1 as the panel, the screen and the lights** | With the [TETHER Terminal](https://github.com/GurYN/fm1-tether) firmware in the FM-1, the hardware behaves as if the firmware of the DAW's selected track were installed in it. |
+> | **A firmware browser** | In the plugin's window and on the FM-1's own screen, from the list fm1-emu publishes, which follows [The Firmware Hub](https://thefirmwarehub.com/). |
+> | **The plugin as an application** | `FM-1-Tether.app`, to use the FM-1 as a terminal without a DAW. |
+>
+> The two halves go together:
+>
+> | Repository | What it holds | Runs |
+> |---|---|---|
+> | **fm1-emu-tether** (this one) | the plugin, with the bridge to the FM-1 | on the computer |
+> | [**fm1-tether**](https://github.com/GurYN/fm1-tether) | the TETHER Terminal firmware, the protocol and its Rust crate | in the FM-1 |
+>
+> [crates/fm1-plugin/README.md](crates/fm1-plugin/README.md#a-real-fm-1-as-the-panel-tether) has
+> the steps. Below is the original project's README: its links to the page, the downloads and
+> the releases lead to the original, whose plugin is named **FM-1**.
+
 # FM-1 emulator
 
 The **M-VAVE FM-1** is a pocket FM synthesizer, and a small community writes its own firmwares
@@ -258,7 +284,7 @@ with an Apple Developer ID, macOS blocks it until you allow it, with one Termina
 tools/build_plugin.sh
 ```
 
-This builds the plugin and installs `FM-1.component`, `FM-1.vst3` and `FM-1.clap` in
+This builds the plugin and installs `FM-1-Tether.component`, `FM-1-Tether.vst3` and `FM-1-Tether.clap` in
 `~/Library/Audio/Plug-Ins`. It then runs Apple's AU validator on them.
 
 **Build and install it yourself (Windows, x86-64).** You need Rust (MSVC), Visual Studio Build
@@ -268,7 +294,7 @@ Tools with the C++ workload, CMake and git, then:
 tools\build_plugin.ps1
 ```
 
-This builds `FM-1.vst3` and `FM-1.clap` and installs them in `%LOCALAPPDATA%\Programs\Common`
+This builds `FM-1-Tether.vst3` and `FM-1-Tether.clap` and installs them in `%LOCALAPPDATA%\Programs\Common`
 (`VST3` and `CLAP`). The two go together: the VST3 loads the CLAP from the CLAP folder.
 [crates/fm1-plugin](crates/fm1-plugin/README.md) has the details, and where to put them for a
 DAW that only scans `C:\Program Files\Common Files`.
@@ -357,6 +383,15 @@ community's reverse engineering and the firmwares' own sources as references; no
 (the test probe `probes/x0x/d909.c` builds X0X's GPL drum against it from a checkout outside it).
 
 ## Credits
+
+This fork is built on [fm1-emu](https://github.com/joakimeriksson/fm1-emu) by Joakim Eriksson and
+its contributors, under its MIT licence (`LICENSE`, kept as it is). Its firmware list comes from
+fm1-emu's published list, which follows [The Firmware Hub](https://thefirmwarehub.com/) by
+zvenson (CC BY 4.0). The firmware in the FM-1, [fm1-tether](https://github.com/GurYN/fm1-tether),
+is built on [fm1-base](https://github.com/charlesvestal/fm1-ctl) and on Felucca by Leo Kuroshita
+(Hügelton Instruments).
+
+The original project's credits:
 
 Built on the community's reverse engineering of the FM-1:
 [AL-255/FM-1-RE](https://github.com/AL-255/FM-1-RE),

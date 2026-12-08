@@ -81,11 +81,11 @@ jobs:
           cmake --build target/plugin/vst3sdk-build --config Release --target validator
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:CLAP_PATH = "$PWD/target/plugin"
-          target/plugin/vst3sdk-build/bin/Release/validator.exe target/plugin/FM-1.vst3
+          target/plugin/vst3sdk-build/bin/Release/validator.exe target/plugin/FM-1-Tether.vst3
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: fm1-plugin-windows-x86_64
           path: |
-            target/plugin/FM-1.vst3
-            target/plugin/FM-1.clap
+            target/plugin/FM-1-Tether.vst3
+            target/plugin/FM-1-Tether.clap

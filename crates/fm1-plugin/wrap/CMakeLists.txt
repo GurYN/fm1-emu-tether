@@ -2,8 +2,8 @@
 # that cargo builds. clap-wrapper downloads the SDKs it needs: the CLAP SDK (MIT), Apple's
 # AudioUnitSDK (Apache-2.0) and, for VST3, Steinberg's VST3 SDK (MIT since 3.8).
 # tools/build_plugin.sh (macOS) and tools/build_plugin.ps1 (Windows) drive it:
-#   cmake -B build -DFM1_CLAP=/path/to/FM-1.clap && cmake --build build
-# On macOS each bundle carries the CLAP. On Windows the VST3 loads FM-1.clap at run time from the
+#   cmake -B build -DFM1_CLAP=/path/to/FM-1-Tether.clap && cmake --build build
+# On macOS each bundle carries the CLAP. On Windows the VST3 loads FM-1-Tether.clap at run time from the
 # CLAP folders (Common Files\CLAP, %LOCALAPPDATA%\Programs\Common\CLAP or CLAP_PATH).
 cmake_minimum_required(VERSION 3.21)
 if (APPLE)
@@ -27,7 +27,7 @@ if (MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif ()
 
-set(FM1_CLAP "" CACHE PATH "The FM-1.clap the wrappers carry (a bundle on macOS, the DLL on Windows)")
+set(FM1_CLAP "" CACHE PATH "The FM-1-Tether.clap the wrappers carry (a bundle on macOS, the DLL on Windows)")
 if (NOT EXISTS "${FM1_CLAP}")
     message(FATAL_ERROR "FM1_CLAP (${FM1_CLAP}) is not a .clap: run tools/build_plugin.sh or tools/build_plugin.ps1")
 endif ()
@@ -39,17 +39,17 @@ FetchContent_Declare(clap-wrapper
         GIT_TAG v0.16.0)
 FetchContent_MakeAvailable(clap-wrapper)
 
-# An instrument ('aumu'); the codes name it to AU hosts: manufacturer Fm1e, subtype Fm1s.
+# An instrument ('aumu'); the codes name it to AU hosts: manufacturer Teth, subtype Fm1t.
 if (APPLE)
     add_library(fm1_auv2 MODULE)
     target_add_auv2_wrapper(
             TARGET fm1_auv2
-            OUTPUT_NAME "FM-1"
-            BUNDLE_IDENTIFIER "io.github.joakimeriksson.fm1-emu.auv2"
+            OUTPUT_NAME "FM-1-Tether"
+            BUNDLE_IDENTIFIER "io.github.guryn.fm1-emu-tether.auv2"
             BUNDLE_VERSION "${PROJECT_VERSION}"
-            MANUFACTURER_NAME "fm1-emu"
-            MANUFACTURER_CODE "Fm1e"
-            SUBTYPE_CODE "Fm1s"
+            MANUFACTURER_NAME "fm1-emu-tether"
+            MANUFACTURER_CODE "Teth"
+            SUBTYPE_CODE "Fm1t"
             INSTRUMENT_TYPE "aumu"
             MACOS_EMBEDDED_CLAP_LOCATION "${FM1_CLAP}")
 endif ()
@@ -60,20 +60,20 @@ if (APPLE)
     add_executable(fm1_standalone)
     target_add_standalone_wrapper(
             TARGET fm1_standalone
-            OUTPUT_NAME "FM-1"
-            BUNDLE_IDENTIFIER "io.github.joakimeriksson.fm1-emu.standalone"
+            OUTPUT_NAME "FM-1-Tether"
+            BUNDLE_IDENTIFIER "io.github.guryn.fm1-emu-tether.standalone"
             BUNDLE_VERSION "${PROJECT_VERSION}"
-            HOSTED_CLAP_NAME "FM-1"
+            HOSTED_CLAP_NAME "FM-1 Tether"
             MACOS_EMBEDDED_CLAP_LOCATION "${FM1_CLAP}")
 endif ()
 
 # The VST3 (Steinberg's SDK, MIT since 3.8): on macOS the same CLAP inside; on Windows a bundle
-# folder (FM-1.vst3/Contents/x86_64-win/FM-1.vst3) that loads FM-1.clap from the CLAP folders.
+# folder (FM-1-Tether.vst3/Contents/x86_64-win/FM-1-Tether.vst3) that loads FM-1-Tether.clap from the CLAP folders.
 add_library(fm1_vst3 MODULE)
 target_add_vst3_wrapper(
         TARGET fm1_vst3
-        OUTPUT_NAME "FM-1"
-        BUNDLE_IDENTIFIER "io.github.joakimeriksson.fm1-emu.vst3"
+        OUTPUT_NAME "FM-1-Tether"
+        BUNDLE_IDENTIFIER "io.github.guryn.fm1-emu-tether.vst3"
         BUNDLE_VERSION "${PROJECT_VERSION}"
         WINDOWS_FOLDER_VST3 TRUE
         MACOS_EMBEDDED_CLAP_LOCATION "${FM1_CLAP}")

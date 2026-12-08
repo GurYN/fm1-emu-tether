@@ -35,19 +35,19 @@ else
   (cd crates/fm1-plugin && cargo build --release)
   dylibs=(crates/fm1-plugin/target/release/libfm1_plugin.dylib)
 fi
-clap=$out/FM-1.clap
+clap=$out/FM-1-Tether.clap
 rm -rf "$clap"
 mkdir -p "$clap/Contents/MacOS"
-lipo -create -output "$clap/Contents/MacOS/FM-1" "${dylibs[@]}"
+lipo -create -output "$clap/Contents/MacOS/FM-1-Tether" "${dylibs[@]}"
 version=$(sed -nE 's/^version = "(.*)"/\1/p' crates/fm1-plugin/Cargo.toml | head -1)
 cat > "$clap/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleExecutable</key><string>FM-1</string>
-  <key>CFBundleIdentifier</key><string>io.github.joakimeriksson.fm1-emu.clap</string>
-  <key>CFBundleName</key><string>FM-1</string>
+  <key>CFBundleExecutable</key><string>FM-1-Tether</string>
+  <key>CFBundleIdentifier</key><string>io.github.guryn.fm1-emu-tether.clap</string>
+  <key>CFBundleName</key><string>FM-1 Tether</string>
   <key>CFBundlePackageType</key><string>BNDL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>
@@ -58,46 +58,46 @@ sign "$clap"
 
 # the AU around it
 cmake -S crates/fm1-plugin/wrap -B "$out/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DFM1_CLAP="$clap" \
-  -DCMAKE_OSX_ARCHITECTURES="$(lipo -archs "$clap/Contents/MacOS/FM-1" | tr ' ' ';')" >/dev/null
+  -DCMAKE_OSX_ARCHITECTURES="$(lipo -archs "$clap/Contents/MacOS/FM-1-Tether" | tr ' ' ';')" >/dev/null
 cmake --build "$out/build"
-au=$(find "$out/build" -maxdepth 2 -name "FM-1.component" -type d | head -1)
-rm -rf "$out/FM-1.component"
-cp -R "$au" "$out/FM-1.component"
+au=$(find "$out/build" -maxdepth 2 -name "FM-1-Tether.component" -type d | head -1)
+rm -rf "$out/FM-1-Tether.component"
+cp -R "$au" "$out/FM-1-Tether.component"
 # the Info.plist that names the AU to hosts (clap-wrapper's copy of it runs before the bundle's
 # default one is written, under Ninja)
-cp "$out/build/fm1_auv2-build-helper-output/auv2_Info.plist" "$out/FM-1.component/Contents/Info.plist"
-rm -rf "$out/FM-1.component/Contents/PlugIns"
-mkdir -p "$out/FM-1.component/Contents/PlugIns"
-cp -R "$clap" "$out/FM-1.component/Contents/PlugIns/"
-sign "$out/FM-1.component"
-vst3=$(find "$out/build" -maxdepth 2 -name "FM-1.vst3" -type d | head -1)
-rm -rf "$out/FM-1.vst3"
-cp -R "$vst3" "$out/FM-1.vst3"
-rm -rf "$out/FM-1.vst3/Contents/PlugIns"
-mkdir -p "$out/FM-1.vst3/Contents/PlugIns"
-cp -R "$clap" "$out/FM-1.vst3/Contents/PlugIns/"
-sign "$out/FM-1.vst3"
+cp "$out/build/fm1_auv2-build-helper-output/auv2_Info.plist" "$out/FM-1-Tether.component/Contents/Info.plist"
+rm -rf "$out/FM-1-Tether.component/Contents/PlugIns"
+mkdir -p "$out/FM-1-Tether.component/Contents/PlugIns"
+cp -R "$clap" "$out/FM-1-Tether.component/Contents/PlugIns/"
+sign "$out/FM-1-Tether.component"
+vst3=$(find "$out/build" -maxdepth 2 -name "FM-1-Tether.vst3" -type d | head -1)
+rm -rf "$out/FM-1-Tether.vst3"
+cp -R "$vst3" "$out/FM-1-Tether.vst3"
+rm -rf "$out/FM-1-Tether.vst3/Contents/PlugIns"
+mkdir -p "$out/FM-1-Tether.vst3/Contents/PlugIns"
+cp -R "$clap" "$out/FM-1-Tether.vst3/Contents/PlugIns/"
+sign "$out/FM-1-Tether.vst3"
 # the standalone app (TETHER: the FM-1 as its terminal without a DAW), the CLAP inside it too
-app=$(find "$out/build" -maxdepth 2 -name "FM-1.app" -type d | head -1)
-rm -rf "$out/FM-1.app"
-cp -R "$app" "$out/FM-1.app"
-rm -rf "$out/FM-1.app/Contents/PlugIns"
-mkdir -p "$out/FM-1.app/Contents/PlugIns"
-cp -R "$clap" "$out/FM-1.app/Contents/PlugIns/"
-sign "$out/FM-1.app"
-echo "built $clap, $out/FM-1.component, $out/FM-1.vst3 and $out/FM-1.app"
+app=$(find "$out/build" -maxdepth 2 -name "FM-1-Tether.app" -type d | head -1)
+rm -rf "$out/FM-1-Tether.app"
+cp -R "$app" "$out/FM-1-Tether.app"
+rm -rf "$out/FM-1-Tether.app/Contents/PlugIns"
+mkdir -p "$out/FM-1-Tether.app/Contents/PlugIns"
+cp -R "$clap" "$out/FM-1-Tether.app/Contents/PlugIns/"
+sign "$out/FM-1-Tether.app"
+echo "built $clap, $out/FM-1-Tether.component, $out/FM-1-Tether.vst3 and $out/FM-1-Tether.app"
 
 [ -n "${NO_INSTALL:-}" ] && exit 0
 dst=~/Library/Audio/Plug-Ins
 mkdir -p "$dst/CLAP" "$dst/Components" "$dst/VST3"
-rm -rf "$dst/CLAP/FM-1.clap" "$dst/Components/FM-1.component" "$dst/VST3/FM-1.vst3"
+rm -rf "$dst/CLAP/FM-1-Tether.clap" "$dst/Components/FM-1-Tether.component" "$dst/VST3/FM-1-Tether.vst3"
 cp -R "$clap" "$dst/CLAP/"
-cp -R "$out/FM-1.component" "$dst/Components/"
-cp -R "$out/FM-1.vst3" "$dst/VST3/"
+cp -R "$out/FM-1-Tether.component" "$dst/Components/"
+cp -R "$out/FM-1-Tether.vst3" "$dst/VST3/"
 mkdir -p ~/Applications
-rm -rf ~/Applications/FM-1.app
-cp -R "$out/FM-1.app" ~/Applications/
+rm -rf ~/Applications/FM-1-Tether.app
+cp -R "$out/FM-1-Tether.app" ~/Applications/
 # (the AU host caches components: a new build is seen once it is told to look again)
 killall -9 AudioComponentRegistrar 2>/dev/null || true
 echo "installed in $dst"
-auval -v aumu Fm1s Fm1e
+auval -v aumu Fm1t Teth
