@@ -153,10 +153,13 @@ Locally, `SIGN_IDENTITY="Developer ID Application: …" tools/build_plugin.sh` t
   DAW's plugin host out of those folders without asking, and the load fails with "Operation not
   permitted". `~/Music` or any other folder in your home works.
 - **Browse firmwares…** lists the community firmwares that run here (the page's list, which
-  follows [the FM-1 Firmware Hub](https://thefirmwarehub.com/)'s), with a search. Choose one and
+  follows [the FM-1 Firmware Hub](https://thefirmwarehub.com/)'s), with a search, in a panel that opens
+  beside the FM-1's: the window grows by its width. Choose one and
   **Fetch and load**: its package is fetched, kept in your Music folder's `fm1-emu/firmwares`, and
   loaded. The list is read from the network at most once a day (or on **Refresh**) and kept
   there too, so the firmwares already fetched load with no network.
+- **Colour** gives the panel the colours of your own FM-1 (grey, cool gray, black, orange, black and
+  green, purple, white and blue). It is kept for every project.
 - **Export save…** captures the running firmware and its latest flash changes as a `.fm1save`.
   Send it to someone else, import it in the browser, or open it in another VST3/AU/CLAP instance.
   It waits for flash writes to finish and writes the file in the background. Edits held only in

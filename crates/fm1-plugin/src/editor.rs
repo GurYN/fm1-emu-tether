@@ -53,6 +53,8 @@ struct Ui {
     kind: Option<String>,
     /// the list's row to bring into view (the firmware that runs, when the browser opens)
     show_row: Option<usize>,
+    /// the panel's colours the base picture was drawn in (a panel theme's name)
+    theme: String,
 }
 
 impl Default for Ui {
@@ -87,11 +89,15 @@ impl Default for Ui {
             chosen: None,
             kind: None,
             show_row: None,
+            theme: String::new(),
         }
     }
 }
 
 const NKEY: i32 = 37;
+/// The window's size, and the width the firmware browser adds to it
+pub const BASE: (u32, u32) = (960, 660);
+const DRAWER: u32 = 400;
 
 pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>> {
     // (the state outlives a window: one opened again has a new egui context, so the panel's
@@ -99,13 +105,14 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
     let build = |_: &egui::Context, ui: &mut Ui| {
         ui.tex = None;
         ui.grab = None;
+        ui.browse = false; // (a window opens at its own size, without the browser beside the panel)
     };
-    let keys = Arc::new(crate::keys::Keys::default());
-    let typing = keys.clone();
+    let win = crate::hostwin::HostWin::new(params.editor_state.clone());
+    let host = win.clone();
     let made = create_egui_editor(params.editor_state.clone(), Ui::default(), build, move |ctx, setter, ui| {
         // a text field (the browser's search) wants the keyboard: the host may have it for its own key commands
         if ctx.wants_keyboard_input() {
-            typing.take();
+            host.take_keys();
         }
         // a firmware loaded from a browser that was seen to need a faster clock than the one set: raised to it
         let want = params.want_mhz.swap(0, std::sync::atomic::Ordering::Relaxed) as u64;
@@ -129,9 +136,11 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
             let v = link.shared.view.lock().unwrap();
             (v.lcd.clone(), v.leds, v.pads, v.board, v.booted, v.halted, v.speed, v.late)
         };
-        if board != ui.board || ui.base.is_empty() {
+        let theme = map::theme();
+        if board != ui.board || ui.base.is_empty() || theme != ui.theme {
             ui.board = board;
-            ui.base = if board == Board::Smk37 { panel_smk::base() } else { panel::base(panel::Theme::by_name("default")) };
+            ui.theme = theme;
+            ui.base = if board == Board::Smk37 { panel_smk::base() } else { panel::base(panel::Theme::by_name(&ui.theme)) };
             ui.buf = vec![0; ui.base.len()];
         }
         let smk = board == Board::Smk37;
@@ -156,6 +165,9 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
                 if bar.selectable_label(ui.browse, "Browse firmwares…")
                     .on_hover_text("The community firmwares that run here: choose one, and it is fetched and loaded").clicked() {
                     ui.browse = !ui.browse;
+                    // the browser opens beside the panel: the window grows by its width (where the host refuses, it
+                    // takes its width of the panel's)
+                    host.resize(ctx, (BASE.0 + if ui.browse { DRAWER } else { 0 }, BASE.1));
                     if ui.browse {
                         crate::catalog::open(false);
                         if ui.chosen.is_none() { ui.chosen = Some(String::new()); } // (to settle on the one that runs)
@@ -282,6 +294,17 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
                 if bar.small_button("⟳").on_hover_text("Read the profiles again (after editing a file)").clicked() {
                     ui.profiles = fm1_map::all_profiles().0;
                 }
+                if !smk {
+                    bar.label("Colour").on_hover_text("The panel's colours, as your own FM-1's: kept for every project");
+                    let name = panel::THEMES.iter().find(|t| t.0 == ui.theme).map_or("", |t| t.1);
+                    egui::ComboBox::from_id_salt("theme").width(130.0).selected_text(name).show_ui(bar, |menu| {
+                        for (id, name, _) in panel::THEMES {
+                            if menu.selectable_label(*id == ui.theme, *name).clicked() {
+                                map::set_theme(id);
+                            }
+                        }
+                    });
+                }
                 let on = ui.map_profile.is_some();
                 if on {
                     bar.label("Keys");
@@ -313,7 +336,10 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
         });
 
 
-        if ui.browse { browser(ctx, ui, &params, &link); }
+        if ui.browse {
+            browser(ctx, ui, &params, &link);
+            if !ui.browse { host.resize(ctx, BASE); } // (closed by its own button)
+        }
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::from_rgb(0x18, 0x19, 0x1b))).show(ctx, |c| {
             let avail = c.available_rect_before_wrap();
             let k = (avail.width() / w as f32).min(avail.height() / h as f32);
@@ -450,7 +476,7 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
                     leds: &leds,
                     turning: &std::array::from_fn(|i| ui.turning[i]),
                 };
-                panel::draw(&mut ui.buf, &ui.base, &st, panel::Theme::by_name("default"));
+                panel::draw(&mut ui.buf, &ui.base, &st, panel::Theme::by_name(&ui.theme));
                 if ui.labels {
                     if let Some(p) = &ui.map_profile {
                         crate::labels::draw(&mut ui.buf, p, learning);
@@ -473,7 +499,7 @@ pub fn create(params: Arc<Fm1Params>, link: Arc<Link>) -> Option<Box<dyn Editor>
         });
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
     })?;
-    Some(crate::keys::wrap(made, keys))
+    Some(crate::hostwin::wrap(made, win))
 }
 
 /// Ask for a package. The dialog runs modally, so not from inside the window's frame: macOS
@@ -607,11 +633,16 @@ fn browser(ctx: &egui::Context, ui: &mut Ui, params: &Arc<Fm1Params>, link: &Arc
     let clock = params.clock.value().mhz();
     let mut open = true;
     let mut load: Option<catalog::Entry> = None;
-    egui::Window::new("Firmwares").open(&mut open).collapsible(false)
-        .default_size([560.0, 420.0]).min_width(420.0).min_height(260.0).show(ctx, |w| {
+    egui::SidePanel::right("firmwares").exact_width(DRAWER as f32).resizable(false).show(ctx, |w| {
+        w.add_space(4.0);
         w.horizontal(|w| {
-            w.label("Search");
-            w.add(egui::TextEdit::singleline(&mut ui.find).hint_text("name, author, word").desired_width(220.0));
+            w.label(egui::RichText::new("Firmwares").strong().size(15.0));
+            w.with_layout(egui::Layout::right_to_left(egui::Align::Center), |w| {
+                if w.small_button("Close").clicked() { open = false; }
+            });
+        });
+        w.horizontal(|w| {
+            w.add(egui::TextEdit::singleline(&mut ui.find).hint_text("Search: name, author, word").desired_width(150.0));
             let kinds = catalog::kinds(&list);
             if kinds.is_empty() {
                 ui.kind = None;

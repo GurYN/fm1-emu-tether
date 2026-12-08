@@ -69,6 +69,35 @@ fn last_file() -> Option<PathBuf> {
     fm1_map::user_dir().and_then(|d| d.parent().map(|p| p.join("plugin-controller.txt")))
 }
 
+/// The file that remembers the panel's colours (a crate::panel theme's name): the user's, for every project.
+fn theme_file() -> Option<PathBuf> {
+    last_file().map(|f| f.with_file_name("plugin-theme.txt"))
+}
+
+fn theme_now() -> &'static std::sync::Mutex<String> {
+    static NOW: std::sync::OnceLock<std::sync::Mutex<String>> = std::sync::OnceLock::new();
+    NOW.get_or_init(|| {
+        let kept = theme_file().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+        let kept = kept.trim();
+        std::sync::Mutex::new(if crate::panel::Theme::try_by_name(kept).is_some() { kept.to_owned() } else { "default".to_owned() })
+    })
+}
+
+/// The panel's colours, as last chosen in any window (every window of the process follows).
+pub fn theme() -> String {
+    theme_now().lock().unwrap().clone()
+}
+
+pub fn set_theme(name: &str) {
+    *theme_now().lock().unwrap() = name.to_owned();
+    if let Some(f) = theme_file() {
+        if let Some(d) = f.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::write(f, name);
+    }
+}
+
 /// The profile the last project chose ("" for none), if one did.
 pub fn last_choice() -> Option<Option<Profile>> {
     let name = std::fs::read_to_string(last_file()?).ok()?;
