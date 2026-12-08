@@ -23,6 +23,10 @@ The emulator as an instrument in a DAW: load a firmware package (`.fwsc`) or a s
 window, play it from the host's MIDI, and play its panel with the mouse. It's the same panel as
 on the page, so an SMK-37 package gets the SMK-37's.
 
+![FM-1 Tether: the panel in the FM-1's own proportions, the firmware browser beside it](../../docs/media/tether/window-browser.png)
+
+*The plugin's window: the panel in the FM-1's own proportions and colours, and the firmware browser beside it. The firmware that runs is bgirl-fm1 by Doug Smith.*
+
 | Format | For | Built by |
 |---|---|---|
 | AU (v2) | Logic, GarageBand, and other Mac hosts | clap-wrapper |
@@ -162,6 +166,9 @@ Locally, `SIGN_IDENTITY="Developer ID Application: …" tools/build_plugin.sh` t
 - **Panel** chooses between two drawings of the FM-1: **Large screen**, the emulator's own, with the
   screen at twice its size to be read, and **As the FM-1**, in the instrument's proportions (measured
   on a straight-on picture of one). It is kept for every project.
+  ![The large-screen panel](../../docs/media/tether/window-large.png)
+
+  *Large screen, in grey. As the FM-1, in black and green, is the picture at the top.*
 - **Colour** gives the panel the colours of your own FM-1 (grey, cool gray, black, orange, black and
   green, purple, white and blue). It is kept for every project.
 - **Export save…** captures the running firmware and its latest flash changes as a `.fm1save`.
@@ -234,6 +241,9 @@ How it works:
   the rest of the time. An instance with no firmware shows the
   browser as soon as its track is selected. (A press of OCT− or HOME alone reaches the firmware
   0.12 s late: it waits for the other.)
+  ![The firmware browser on the FM-1's screen: the list, finding a word, a firmware's screen](../../docs/media/tether/fm1-pages.png)
+
+  *The browser on the FM-1's own screen: the list, finding a word with the keys, and a firmware's screen before it is loaded (ABYSS by Tentacle).*
 - In Logic Pro, leave input monitoring off on the tracks that are not selected.
 - The bridge logs to `fm1-tether.log` in the process's temporary folder.
 

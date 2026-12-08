@@ -24,6 +24,14 @@
 > the steps. Below is the original project's README: its links to the page, the downloads and
 > the releases lead to the original, whose plugin is named **FM-1**.
 
+![FM-1 Tether: the panel in the FM-1's own proportions, the firmware browser beside it](docs/media/tether/window-browser.png)
+
+*The plugin's window: the panel in the FM-1's own proportions and colours, and the firmware browser beside it. The firmware that runs is bgirl-fm1 by Doug Smith.*
+
+![The firmware browser on the FM-1's screen: the list, finding a word, a firmware's screen](docs/media/tether/fm1-pages.png)
+
+*The browser on the FM-1's own screen: the list, finding a word with the keys, and a firmware's screen before it is loaded (ABYSS by Tentacle).*
+
 # FM-1 emulator
 
 The **M-VAVE FM-1** is a pocket FM synthesizer, and a small community writes its own firmwares
